@@ -5,10 +5,11 @@ from pathlib import Path
 from typing import ClassVar
 
 from rich.style import Style
+from rich.table import Table
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import Horizontal, VerticalScroll
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.content import Content
 from textual.screen import ModalScreen
 from textual.widgets import Footer, Markdown, OptionList, Static, Tree
@@ -86,19 +87,25 @@ class PlanTree(Tree[Plan | str]):
 
 
 class PlankitApp(App[None]):
-    """The plans of one project by status on the left, and the text of the selected plan on the right.
+    """The plans of one project by status on the left, and the selected plan on the right: its text, or its diff.
 
     It opens with the project of the working folder, or with the list of projects when that folder has no plans in
     the store. With *plan*, the cursor starts on the plan of that project with this number. Every reading goes to the
-    disk, so a change made by another session shows without a restart.
+    disk, so a change made by another session shows without a restart. The diff view shows the source of the whole
+    plan file with its uncommitted changes marked. A plan with nothing to compare always shows its text.
     """
 
     TITLE = "plankit"  # the title of the terminal window or tab
 
+    # The keys of the diff come last: `check_action` hides them, and the keys before them then keep their places.
+    # The two keys of the changes share a group, so the line of keys shows them as one entry, `[ ] Change`.
     BINDINGS: ClassVar[list[BindingType]] = [
         ("p", "pick_project", "Project"),
         ("r", "reload", "Reload"),
         ("q", "quit", "Quit"),
+        ("d", "toggle_diff", "Diff"),
+        Binding("left_square_bracket", "scroll_to_change(-1)", "Previous change", key_display="[", group=Binding.Group("Change")),
+        Binding("right_square_bracket", "scroll_to_change(1)", "Next change", key_display="]", group=Binding.Group("Change")),
         Binding("escape", "focus_list", "Back to the list", show=False),
     ]
 
@@ -120,6 +127,21 @@ class PlankitApp(App[None]):
         padding: 0 2;
         color: $text-muted;
     }
+    #diff {
+        height: auto;
+    }
+    #diff > .removed {
+        background: $error-muted;
+        color: $text-error;
+    }
+    #diff > .added {
+        background: $success-muted;
+        color: $text-success;
+    }
+    /* An ANSI theme has no muted colours: the background would be the colour of the text. */
+    #diff > .removed:ansi, #diff > .added:ansi {
+        background: transparent;
+    }
     """
 
     def __init__(self, core: Core, plan: int | None = None) -> None:
@@ -129,15 +151,19 @@ class PlankitApp(App[None]):
         self._project_name: str | None = None  # the project on the screen; None until one is chosen
         # The statuses whose plans are folded away in the list. Not `_closed`: Textual keeps its own state under that name.
         self._folded = {"done", "cancelled"}
-        self._shown_number: int | None = None  # the plan in the right pane; another plan resets the pane's scroll
+        self._diff_view = False  # the user turned the diff view on; it holds from plan to plan
+        self._has_diff = False  # the plan in the right pane has something to compare
+        # The plan in the right pane, and whether the pane shows its diff; a change of either resets the pane's scroll.
+        self._shown: tuple[int | None, bool] = (None, False)
 
     def compose(self) -> ComposeResult:
-        """Render the list of plans, the pane with the text of one plan, and the line of keys."""
+        """Render the list of plans, the pane with one plan as its text or as its diff, and the line of keys."""
         with Horizontal():
             yield PlanTree("", id="plans")
             with VerticalScroll(id="plan"):
                 yield Static(id="header", markup=False)
                 yield Markdown()
+                yield Vertical(id="diff")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -207,7 +233,7 @@ class PlankitApp(App[None]):
         if project_name != self._project_name:
             # Numbers are counted per project, so the cursor and the scroll of the text do not pass to another project.
             self._project_name = project_name
-            self._shown_number = None
+            self._shown = (None, False)
         elif tree.cursor_node is not None:
             cursor_data = tree.cursor_node.data
         if cursor_number is not None:
@@ -274,12 +300,44 @@ class PlankitApp(App[None]):
         """Remember that the user folded a status, so a reload keeps it folded."""
         self._folded.add(str(event.node.data))
 
-    def _show_plan(self, plan: Plan | None) -> None:
-        """Read the plan from disk and show its header and its Markdown in the right pane; None empties the pane.
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:  # noqa: ARG002  # Textual sets the signature; the answer depends on the action alone
+        """Hide and turn off `d` on a plan with nothing to compare, and the keys of the changes outside the diff view."""
+        if action == "toggle_diff":
+            return self._has_diff
+        if action == "scroll_to_change":
+            return self._shown[1]
+        return True
 
-        The plan is found by its number, so a plan that another session moved to another status is still shown.
+    def action_toggle_diff(self) -> None:
+        """Switch the right pane between the text of a plan and its diff, for the plan under the cursor and the plans after it."""
+        self._diff_view = not self._diff_view
+        node = self.query_one(Tree).cursor_node
+        self._show_plan(node.data if node is not None and isinstance(node.data, Plan) else None)
+
+    def action_scroll_to_change(self, direction: int) -> None:
+        """Scroll the diff to the nearest change that starts below the top of the pane, or above it when *direction* is -1.
+
+        A change is the lines removed and added in one place.
         """
-        title, header, body = None, "", ""
+        pane = self.query_one("#plan")
+        diff_top = self.query_one("#diff").virtual_region.y
+        # The row of a change comes from the layout, not from the number of its line: a long line takes several rows.
+        tops = [diff_top + block.virtual_region.y for block in self.query("#diff > .change")]
+        if direction > 0:
+            target = next((top for top in tops if top > pane.scroll_y), None)
+        else:
+            target = next((top for top in reversed(tops) if top < pane.scroll_y), None)
+        if target is not None:
+            pane.scroll_to(y=target, animate=False)
+
+    def _show_plan(self, plan: Plan | None) -> None:
+        """Read the plan from disk and show it in the right pane; None empties the pane.
+
+        The pane shows the plan's header and its Markdown. In the diff view, a plan that has a diff is shown as the
+        source of its whole file: a removed line with `-`, an added line with `+`, each in its colour. The plan is found
+        by its number, so a plan that another session moved to another status is still shown.
+        """
+        title, header, body, diff = None, "", "", None
         if plan is not None and self._project_name is not None:
             try:
                 content = self._core.read_plan(self._project_name, plan.number)
@@ -289,13 +347,40 @@ class PlankitApp(App[None]):
                 title = Content(f"{content.file.parent.name}/{content.file.name}")
                 header = " · ".join(content.header.splitlines())
                 body = content.body
+                diff = content.diff
+        self._has_diff = diff is not None
+        shows_diff = self._diff_view and diff is not None
         pane = self.query_one("#plan")
         pane.border_title = title
         header_line = self.query_one("#header", Static)
         header_line.update(header)
-        header_line.display = bool(header)
-        self.query_one(Markdown).update(body)  # type: ignore[unused-awaitable]  # Textual updates the text without an await; nothing here waits for it
-        number = plan.number if plan is not None else None
-        if number != self._shown_number:
-            self._shown_number = number
+        header_line.display = bool(header) and not shows_diff
+        markdown = self.query_one(Markdown)
+        markdown.update("" if shows_diff else body)  # type: ignore[unused-awaitable]  # Textual updates the text without an await; nothing here waits for it
+        markdown.display = not shows_diff
+        diff_box = self.query_one("#diff")
+        diff_box.remove_children()  # type: ignore[unused-awaitable]  # Textual removes the lines without an await; nothing here waits for it
+        diff_box.display = shows_diff
+        if shows_diff and diff is not None:
+            blocks = []
+            previous_kind = "same"
+            # One widget for each run of lines of one kind: its background then fills the width of the pane, and the
+            # layout knows the row where a change starts.
+            for kind, lines in groupby(diff, key=lambda line: line.kind):
+                # A grid keeps the mark in its own column, so the rest of a long line wraps under the text, not under the mark.
+                grid = Table.grid(expand=True)
+                grid.add_column(width=2)
+                # `fold`: by default Rich cuts a word that is longer than the column, such as a URL, and puts `…` for its end.
+                grid.add_column(ratio=1, overflow="fold")
+                mark = {"same": " ", "removed": "-", "added": "+"}[kind]
+                for line in lines:
+                    grid.add_row(mark, Text(line.text))
+                # `change` marks the first block of a change: the added lines of a rewrite follow its removed lines.
+                blocks.append(Static(grid, classes=f"{kind} change" if kind != "same" and previous_kind == "same" else kind))
+                previous_kind = kind
+            diff_box.mount(*blocks)  # type: ignore[unused-awaitable]  # Textual adds the lines without an await; nothing here waits for it
+        self.refresh_bindings()  # Textual asks `check_action` again only now: a move of the cursor changes no focus
+        shown = (plan.number if plan is not None else None, shows_diff)
+        if shown != self._shown:
+            self._shown = shown
             pane.scroll_home(animate=False)

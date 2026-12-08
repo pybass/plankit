@@ -14,6 +14,7 @@ from plankit.core.errors import PlankitError
 from plankit.core.models import (
     CommitReport,
     Config,
+    DiffLine,
     InitReport,
     MoveReport,
     Plan,
@@ -141,9 +142,13 @@ class Core:
     def read_plan(self, project_name: str, number: int) -> PlanContent:
         """Read the numbered plan of the project from disk, wherever its file is now, as its header and its Markdown.
 
-        Raises PlankitError when the plan does not exist, when its number has more than one file, when the file cannot
-        be read, or when the folder with the project's plans is missing.
+        The plan also comes with the diff of its whole file against its text in the store's last commit. That text is
+        found by the plan's number, so a plan that was moved without a commit is compared with its text in the old
+        status folder, not shown as a new file. Raises PlankitError when the plan does not exist, when its number has
+        more than one file, when the file or its text in the last commit cannot be read, when Git cannot read the
+        store, or when the folder with the project's plans is missing.
         """
+        plans_dir = self.plans_dir(project_name)
         plan_file = self.plan_file(project_name, number)
         try:
             text = plan_file.read_text()
@@ -152,7 +157,23 @@ class Core:
         header, body = "", text
         if (end := PlanContent.header_end(text)) is not None:
             header, body = text[4:end], text[end + 5 :]
-        return PlanContent(file=plan_file, header=header, body=body)
+        diff = None
+        # These Git commands read only the history, never the index, so none takes the store's index lock from a commit
+        # of another session. `ls-tree` fails while `HEAD` has no commit, so that case is asked first: with
+        # `--ignore-missing`, `rev-list` prints nothing for it and does not fail.
+        if _git("rev-list", "--max-count=1", "--ignore-missing", "HEAD", cwd=plans_dir):
+            # In a subfolder, `ls-tree` lists only that folder, with paths from it. `-z` gives each path without quotes.
+            entries = _git("ls-tree", "-r", "-z", "HEAD", cwd=plans_dir).split("\0")
+            committed_file = rf"\d+ blob ([0-9a-f]+)\t[^/]+/{number:04d}-[^/]*\.md"
+            if match := next(filter(None, (re.fullmatch(committed_file, entry) for entry in entries)), None):
+                try:
+                    committed_text = _git("cat-file", "blob", match[1], cwd=plans_dir)
+                except UnicodeDecodeError as e:  # the commit may hold bytes that are not text, also when the file now is
+                    raise PlankitError(f"{plan_file}: its text in the last commit cannot be read: {e}") from e
+                # Compared by lines: a text that differs only in its last line break has no line to show as changed.
+                if committed_text.splitlines() != text.splitlines():
+                    diff = DiffLine.between(committed_text, text)
+        return PlanContent(file=plan_file, header=header, body=body, diff=diff)
 
     def init_project(self, project_name: str) -> InitReport:
         """Create the folder for the project's plans, and the store itself when it is missing; what exists stays as it is."""

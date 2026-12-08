@@ -281,11 +281,21 @@ only shows plans: it changes nothing.
 | `↑` `↓` | Move between the plans and the statuses.                      |
 | `Enter` | On a status: open or fold it. On a plan: go to its text.      |
 | `Esc`   | Go back from the text to the list.                            |
+| `d`     | Switch between the text of a plan and its diff.               |
+| `[` `]` | In the diff: scroll to the previous or the next change.       |
 | `p`     | Switch to another project of the store.                       |
 | `r`     | Read the list of plans again.                                 |
 | `q`     | Quit.                                                         |
 
 In the text of a plan, the arrow and page keys scroll it.
+
+The diff shows what changed in a plan since its last commit, so you see
+what an agent wrote before you say "commit". It is the whole file as its
+source, the header included: a removed line is red with `-`, an added
+line is green with `+`. The diff stays on while you move between the
+plans, until you press `d` again. A plan with nothing to compare shows
+its text, and the line of keys has no `d` on it: a plan with the same
+text as in its last commit, and a plan that was never committed.
 
 To open the TUI with the cursor on one plan, give its number:
 

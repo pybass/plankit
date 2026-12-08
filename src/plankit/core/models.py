@@ -1,5 +1,6 @@
 import tomllib
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Literal
 
@@ -82,12 +83,41 @@ class Plan:
 
 
 @dataclass(frozen=True, slots=True)
+class DiffLine:
+    """One line of the comparison of two texts of a plan file."""
+
+    kind: Literal["same", "removed", "added"]
+    text: str  # the line without its line break
+
+    @staticmethod
+    def between(old: str, new: str) -> tuple[DiffLine, ...]:
+        """Compare two texts line by line: every line of *new* in its order, and among them each line that only *old* has.
+
+        The lines that only *old* has stand before the lines of *new* that took their place.
+        """
+        old_lines, new_lines = old.splitlines(), new.splitlines()
+        lines = []
+        # `autojunk=False`: by default a line that repeats often in a long text, such as an empty one, is never matched.
+        matcher = SequenceMatcher(None, old_lines, new_lines, autojunk=False)
+        for tag, old_start, old_end, new_start, new_end in matcher.get_opcodes():
+            if tag == "equal":
+                lines += [DiffLine("same", line) for line in new_lines[new_start:new_end]]
+            else:
+                lines += [DiffLine("removed", line) for line in old_lines[old_start:old_end]]
+                lines += [DiffLine("added", line) for line in new_lines[new_start:new_end]]
+        return tuple(lines)
+
+
+@dataclass(frozen=True, slots=True)
 class PlanContent:
     """What the file of a plan held when `Core.read_plan` read it."""
 
     file: Path  # where the plan is now; another session may have moved it since it was listed
     header: str  # the lines between the two `---` marks; empty when the file has no header
     body: str  # the Markdown after the header
+    # The whole file, header included, against its text in the store's last commit. None = nothing to compare: the
+    # lines are the same, or the plan was never committed.
+    diff: tuple[DiffLine, ...] | None
 
     @staticmethod
     def header_end(text: str) -> int | None:
