@@ -115,10 +115,17 @@ class PlankitApp(App[None]):
         min-width: 30;
         max-width: 70;
         border: round $foreground 20%;
+        scrollbar-size-horizontal: 0;  /* no bar; the list still scrolls sideways */
     }
     #plan {
         width: 1fr;
         border: round $foreground 20%;
+    }
+    /* A thin, pale bar: it only shows the place in a long list or plan. */
+    #plans, #plan {
+        scrollbar-size-vertical: 1;
+        scrollbar-color: $foreground 20%;
+        scrollbar-background: transparent;
     }
     #plans:focus, #plan:focus {
         border: round $primary;
