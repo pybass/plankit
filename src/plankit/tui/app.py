@@ -1,5 +1,6 @@
-"""TUI client: a terminal screen that shows the plans of the store's projects and changes nothing."""
+"""TUI client: a terminal screen that shows the plans of the store's projects and commits their changes."""
 
+from functools import partial
 from itertools import groupby
 from pathlib import Path
 from typing import ClassVar
@@ -14,10 +15,11 @@ from textual.content import Content
 from textual.screen import ModalScreen
 from textual.widgets import Footer, Markdown, OptionList, Static, Tree
 from textual.widgets.tree import TreeNode
+from textual.worker import Worker, WorkerState
 
 from plankit.core.core import Core
 from plankit.core.errors import PlankitError
-from plankit.core.models import Plan
+from plankit.core.models import CommitReport, Plan
 
 
 class ProjectPicker(ModalScreen[str | None]):
@@ -92,17 +94,20 @@ class PlankitApp(App[None]):
     It opens with the project of the working folder, or with the list of projects when that folder has no plans in
     the store. With *plan*, the cursor starts on the plan of that project with this number. Every reading goes to the
     disk, so a change made by another session shows without a restart. The diff view shows the source of the whole
-    plan file with its uncommitted changes marked. A plan with nothing to compare always shows its text.
+    plan file with its uncommitted changes marked. A plan with nothing to compare always shows its text. One key
+    commits the uncommitted changes of the plan under the cursor: the only change that the TUI makes in the store.
     """
 
     TITLE = "plankit"  # the title of the terminal window or tab
 
-    # The keys of the diff come last: `check_action` hides them, and the keys before them then keep their places.
+    # The keys that `check_action` hides come last, and the keys before them then keep their places. `C` stands before
+    # the keys of the diff: a plan that has a diff has something to commit too.
     # The two keys of the changes share a group, so the line of keys shows them as one entry, `[ ] Change`.
     BINDINGS: ClassVar[list[BindingType]] = [
         ("p", "pick_project", "Project"),
         ("r", "reload", "Reload"),
         ("q", "quit", "Quit"),
+        ("C", "commit", "Commit"),
         ("d", "toggle_diff", "Diff"),
         Binding("left_square_bracket", "scroll_to_change(-1)", "Previous change", key_display="[", group=Binding.Group("Change")),
         Binding("right_square_bracket", "scroll_to_change(1)", "Next change", key_display="]", group=Binding.Group("Change")),
@@ -160,6 +165,9 @@ class PlankitApp(App[None]):
         self._folded = {"done", "cancelled"}
         self._diff_view = False  # the user turned the diff view on; it holds from plan to plan
         self._has_diff = False  # the plan in the right pane has something to compare
+        self._has_changes = False  # the plan in the right pane has uncommitted changes
+        # The commits that run now: the worker of each, with its project and the number of its plan.
+        self._commits: dict[Worker[CommitReport | None], tuple[str, int]] = {}
         # The plan in the right pane, and whether the pane shows its diff; a change of either resets the pane's scroll.
         self._shown: tuple[int | None, bool] = (None, False)
 
@@ -235,7 +243,9 @@ class PlankitApp(App[None]):
         except PlankitError as e:
             self.notify(str(e), severity="error", markup=False)
             return
-        tree = self.query_one(Tree)
+        # The first screen holds the list. `self.query_one` searches the screen on top, and that is a dialog when a
+        # commit ends while one is open.
+        tree = self.screen_stack[0].query_one(Tree)
         cursor_data = None
         if project_name != self._project_name:
             # Numbers are counted per project, so the cursor and the scroll of the text do not pass to another project.
@@ -308,12 +318,60 @@ class PlankitApp(App[None]):
         self._folded.add(str(event.node.data))
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:  # noqa: ARG002  # Textual sets the signature; the answer depends on the action alone
-        """Hide and turn off `d` on a plan with nothing to compare, and the keys of the changes outside the diff view."""
+        """Hide and turn off a key where it has nothing to do.
+
+        `C` on a plan with nothing to commit, `d` on a plan with nothing to compare, and the keys of the changes outside
+        the diff view.
+        """
+        if action == "commit":
+            return self._has_changes
         if action == "toggle_diff":
             return self._has_diff
         if action == "scroll_to_change":
             return self._shown[1]
         return True
+
+    def action_commit(self) -> None:
+        """Commit the uncommitted changes of the plan under the cursor to the store's history, with the message `saved`.
+
+        The plan is committed as it is on disk. The commit also pushes, and a remote may answer late, so it runs in a
+        thread: the TUI takes keys meanwhile, and `on_worker_state_changed` shows the result. While the commit of a plan
+        runs, the key does nothing on that plan.
+        """
+        node = self.query_one(Tree).cursor_node
+        if self._project_name is None or node is None or not isinstance(node.data, Plan):
+            return
+        project_name, number = self._project_name, node.data.number
+        if (project_name, number) in self._commits.values():
+            return
+        self.notify(f"Committing plan {number}…", markup=False)
+        # `exit_on_error=False`: by default an error raised in a worker closes the TUI, and a commit may fail.
+        commit = partial(self._core.commit_plans, project_name, [number], "saved")
+        self._commits[self.run_worker(commit, thread=True, exit_on_error=False)] = (project_name, number)
+
+    def on_worker_state_changed(self, event: Worker.StateChanged) -> None:
+        """Say how a commit that `action_commit` started has ended, then list the plans again, so the mark of the plan goes.
+
+        A failed push is a warning, since the commit is made. A commit that failed is an error message. The plans are
+        listed again only while the project of the commit is still on the screen.
+        """
+        if event.state not in {WorkerState.SUCCESS, WorkerState.ERROR} or event.worker not in self._commits:
+            return
+        project_name, number = self._commits.pop(event.worker)
+        error = event.worker.error
+        report: CommitReport | None = event.worker.result
+        if isinstance(error, PlankitError):
+            self.notify(f"Plan {number} is not committed: {error}", severity="error", markup=False)
+        elif error is not None:
+            raise error
+        elif report is None:  # another session committed the plan after the key was pressed
+            self.notify(f"Plan {number} has no changes to commit", markup=False)
+        elif report.push_error is not None:
+            self.notify(f"Plan {number} committed, but the push failed: {report.push_error}", severity="warning", markup=False)
+        else:
+            self.notify(f"Plan {number} committed", markup=False)
+        if project_name == self._project_name:
+            self._load(project_name)
 
     def action_toggle_diff(self) -> None:
         """Switch the right pane between the text of a plan and its diff, for the plan under the cursor and the plans after it."""
@@ -345,6 +403,7 @@ class PlankitApp(App[None]):
         by its number, so a plan that another session moved to another status is still shown.
         """
         title, header, body, diff = None, "", "", None
+        self._has_changes = False
         if plan is not None and self._project_name is not None:
             try:
                 content = self._core.read_plan(self._project_name, plan.number)
@@ -355,17 +414,21 @@ class PlankitApp(App[None]):
                 header = " · ".join(content.header.splitlines())
                 body = content.body
                 diff = content.diff
+                self._has_changes = content.changed
         self._has_diff = diff is not None
         shows_diff = self._diff_view and diff is not None
-        pane = self.query_one("#plan")
+        # The first screen holds the pane. `self.query_one` searches the screen on top, and that is a dialog when a
+        # commit ends while one is open.
+        screen = self.screen_stack[0]
+        pane = screen.query_one("#plan")
         pane.border_title = title
-        header_line = self.query_one("#header", Static)
+        header_line = screen.query_one("#header", Static)
         header_line.update(header)
         header_line.display = bool(header) and not shows_diff
-        markdown = self.query_one(Markdown)
+        markdown = screen.query_one(Markdown)
         markdown.update("" if shows_diff else body)  # type: ignore[unused-awaitable]  # Textual updates the text without an await; nothing here waits for it
         markdown.display = not shows_diff
-        diff_box = self.query_one("#diff")
+        diff_box = screen.query_one("#diff")
         diff_box.remove_children()  # type: ignore[unused-awaitable]  # Textual removes the lines without an await; nothing here waits for it
         diff_box.display = shows_diff
         if shows_diff and diff is not None:

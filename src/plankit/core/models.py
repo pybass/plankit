@@ -118,6 +118,9 @@ class PlanContent:
     # The whole file, header included, against its text in the store's last commit. None = nothing to compare: the
     # lines are the same, or the plan was never committed.
     diff: tuple[DiffLine, ...] | None
+    # The store has uncommitted changes in the plan. True also where `diff` is None: for a plan that was never
+    # committed, for one that was moved without a commit, and for a change in the last line break alone.
+    changed: bool
 
     @staticmethod
     def header_end(text: str) -> int | None:

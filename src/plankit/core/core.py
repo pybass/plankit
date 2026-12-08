@@ -144,7 +144,8 @@ class Core:
 
         The plan also comes with the diff of its whole file against its text in the store's last commit. That text is
         found by the plan's number, so a plan that was moved without a commit is compared with its text in the old
-        status folder, not shown as a new file. Raises PlankitError when the plan does not exist, when its number has
+        status folder, not shown as a new file. The plan also says whether the store has uncommitted changes in it, as
+        Git sees them at this moment. Raises PlankitError when the plan does not exist, when its number has
         more than one file, when the file or its text in the last commit cannot be read, when Git cannot read the
         store, or when the folder with the project's plans is missing.
         """
@@ -173,7 +174,10 @@ class Core:
                 # Compared by lines: a text that differs only in its last line break has no line to show as changed.
                 if committed_text.splitlines() != text.splitlines():
                     diff = DiffLine.between(committed_text, text)
-        return PlanContent(file=plan_file, header=header, body=body, diff=diff)
+        # `--no-optional-locks`: a plain status may take the store's index lock, and a commit of another session then fails.
+        pathspec = f":(glob)*/{number:04d}-*.md"
+        status = _git("--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--", pathspec, cwd=plans_dir)
+        return PlanContent(file=plan_file, header=header, body=body, diff=diff, changed=bool(status))
 
     def init_project(self, project_name: str) -> InitReport:
         """Create the folder for the project's plans, and the store itself when it is missing; what exists stays as it is."""

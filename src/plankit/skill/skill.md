@@ -25,9 +25,9 @@ folder yourself.
 
 ## Committing changes
 
-The store is a Git repository. A commit there means that the user has
-looked at the changes and agrees. Until then a new or changed plan is an
-uncommitted change in the store, and that is where the user reads it.
+The store is a Git repository. A new or changed plan stays an
+uncommitted change there, where the user finds it and reads it, until
+the user decides. So commit a plan only on the user's word.
 `plankit move` commits a change of status itself: see "Status". Commit
 only in these two cases:
 

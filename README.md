@@ -70,6 +70,9 @@ it does not.
 - Agents need a permission, set once per machine, to read and write
   `~/.plankit`. [Integration](https://github.com/pybass/plankit/blob/main/docs/integration.md) has the settings for
   Claude Code and Codex.
+- The TUI is a full client. You can do the work on the plans in it
+  yourself, without an agent, when that is faster. An action that the
+  TUI lacks is not built yet: it is not left out by design.
 
 ## Plans
 
@@ -231,13 +234,14 @@ project cannot quietly get an empty set of plans.
 prints the skill, and `plankit skill show review` prints the rules of a
 review, which the skill keeps apart.
 
-A commit means that you have looked at the changes and agree. An agent
-commits a plan's text only on your word: "commit", a word that settles
-the plan, which is "approve", "done", "cancel", or "put it aside", or a
-request for a review of a plan in `planning/`. Until then a new or
-changed plan stays an uncommitted change in the store, where you read
-and edit it. The commit before that review makes the diff after it show
-only what the review changed. A review of the work commits nothing.
+An agent commits a plan's text only on your word: "commit", a word that
+settles the plan, which is "approve", "done", "cancel", or "put it
+aside", or a request for a review of a plan in `planning/`. So a new or
+changed plan stays an uncommitted change in the store, where you find,
+read, and edit it, until you decide. You can also commit a plan
+yourself, with one key of the [TUI](#tui). The commit before that review
+makes the diff after it show only what the review changed. A review of
+the work commits nothing.
 
 `plankit move` makes the commit for a word that settles the plan: a move
 to `approved`, `done`, or `cancelled` is committed at once, with the
@@ -274,13 +278,14 @@ The left side lists the plans of the current project by status: `doing`,
 `approved`, `planning`, `new`, then `done` and `cancelled`, which are
 folded until you open them. A `●` marks a plan with
 uncommitted changes. The right side shows the selected plan. The TUI
-only shows plans: it changes nothing.
+changes the store in one way only: `C` commits a plan.
 
 | Key     | What it does                                                  |
 | ------- | ------------------------------------------------------------- |
 | `↑` `↓` | Move between the plans and the statuses.                      |
 | `Enter` | On a status: open or fold it. On a plan: go to its text.      |
 | `Esc`   | Go back from the text to the list.                            |
+| `C`     | Commit the uncommitted changes of the plan under the cursor.  |
 | `d`     | Switch between the text of a plan and its diff.               |
 | `[` `]` | In the diff: scroll to the previous or the next change.       |
 | `p`     | Switch to another project of the store.                       |
@@ -296,6 +301,17 @@ line is green with `+`. The diff stays on while you move between the
 plans, until you press `d` again. A plan with nothing to compare shows
 its text, and the line of keys has no `d` on it: a plan with the same
 text as in its last commit, and a plan that was never committed.
+
+`C`, the capital letter, commits the plan under the cursor at once,
+without a question. It works from the list and from the text. It is the
+commit that `plankit commit` makes, for this plan alone, with the
+message `saved`, and it pushes when the store has a
+[backup](#backup). The TUI says "Committing plan 31…", and "Plan 31
+committed" when the commit is made: with a backup that is a moment
+later, and the TUI takes keys meanwhile. The `●` of the plan then leaves
+the list. The plan is committed as it is on disk, which may be newer
+than the text on the screen. On a plan without uncommitted changes the
+line of keys has no `C`, and the key does nothing.
 
 To open the TUI with the cursor on one plan, give its number:
 
@@ -377,10 +393,10 @@ git -C ~/.plankit remote add origin git@github.com:<you>/plankit-store.git
 git -C ~/.plankit push -u origin HEAD
 ```
 
-From then on, `plankit commit` and `plankit move` push after each
-commit they make. When the push fails, for example with no network, the
-commit stays, the command gives a warning, and the next commit of either
-command pushes it too.
+From then on, `plankit commit`, `plankit move`, and the `C` key of the
+[TUI](#tui) push after each commit they make. When the push fails, for
+example with no network, the commit stays, you get a warning, and the
+next commit of any of them pushes it too.
 
 The copy holds only what is committed. A new or changed plan that is not
 committed yet is only on your disk, and so is a `config.toml` that you

@@ -68,3 +68,5 @@ The rules that guide a change to the code. What plankit does is in the
 - The TUI checks the name of the theme from the settings. `core` cannot:
   only Textual knows the names, and `core` never loads it. A wrong name
   becomes a message on the screen, and it stops no command.
+- The TUI may change the store. Every change is an operation of `Core`,
+  the same one that the CLI calls.
