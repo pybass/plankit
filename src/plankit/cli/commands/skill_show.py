@@ -1,0 +1,19 @@
+# ruff: noqa: T201  # a command reports by printing
+from plankit.cli import params
+from plankit.core.models import SkillPart
+
+
+def run(part: SkillPart | None = None, *, core: params.InjectedCore) -> None:
+    """Print the skill that teaches an agent to work with the plans, as this version of plankit has it.
+
+    An agent runs this command when it loads the stub that `plankit skill install` writes.
+
+    Parameters
+    ----------
+    part
+        A part of the skill that is kept apart from its main text: `review` prints the rules of a review.
+    core
+        Injected by the launcher.
+
+    """
+    print(core.skill_text(part), end="")

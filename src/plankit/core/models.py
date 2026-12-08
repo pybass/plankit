@@ -1,0 +1,134 @@
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+from plankit.core.errors import PlankitError
+
+type Status = Literal["new", "planning", "approved", "doing", "done", "cancelled"]  # a plan's status: the name of its folder
+type SkillPart = Literal["review"]  # a part of the skill kept apart from its main text: an agent reads it only when it needs it
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewConfig:
+    """The `[review]` table of the config file: the settings of a review of a plan or of the work done on it."""
+
+    default_agents: tuple[str, ...] = ()  # who reviews when a request names no agent; empty = one of the main agent's kind
+
+
+@dataclass(frozen=True, slots=True)
+class TuiConfig:
+    """The `[tui]` table of the config file: the settings of the TUI."""
+
+    theme: str | None = None  # the theme the TUI starts with; None = Textual's own choice. Only the TUI can check the name.
+
+
+@dataclass(frozen=True, slots=True)
+class Config:
+    """The user's settings for the whole store: each value from the config file, or its default."""
+
+    review: ReviewConfig = ReviewConfig()
+    tui: TuiConfig = TuiConfig()
+
+    @classmethod
+    def from_file(cls, config_file: Path) -> Config:
+        """Read and check the config file; a missing file gives the defaults.
+
+        Raises PlankitError that names the file and the mistake: broken TOML, an unknown key, or a value of a wrong type.
+        An unknown key is a mistake so that a misspelled setting is not silently ignored.
+        """
+        try:
+            with config_file.open("rb") as file:
+                data = tomllib.load(file)
+        except FileNotFoundError:
+            return cls()
+        except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
+            raise PlankitError(f"{config_file}: {e}") from e
+        if unknown := sorted(data.keys() - {"review", "tui"}):
+            raise PlankitError(f"{config_file}: unknown key `{unknown[0]}`.")
+        review = data.get("review", {})
+        if not isinstance(review, dict):
+            raise PlankitError(f"{config_file}: `review` must be a table.")
+        if unknown := sorted(review.keys() - {"default_agents"}):
+            raise PlankitError(f"{config_file}: unknown key `review.{unknown[0]}`.")
+        default_agents = review.get("default_agents", [])
+        if not isinstance(default_agents, list) or not all(isinstance(agent, str) for agent in default_agents):
+            raise PlankitError(f'{config_file}: `review.default_agents` must be a list of agent names, such as ["codex"].')
+        tui = data.get("tui", {})
+        if not isinstance(tui, dict):
+            raise PlankitError(f"{config_file}: `tui` must be a table.")
+        if unknown := sorted(tui.keys() - {"theme"}):
+            raise PlankitError(f"{config_file}: unknown key `tui.{unknown[0]}`.")
+        theme = tui.get("theme")
+        if theme is not None and not isinstance(theme, str):
+            raise PlankitError(f'{config_file}: `tui.theme` must be the name of a theme, such as "nord".')
+        return cls(review=ReviewConfig(default_agents=tuple(default_agents)), tui=TuiConfig(theme=theme))
+
+
+@dataclass(frozen=True, slots=True)
+class Plan:
+    """One plan in the list of a project's plans, as `Core.list_plans` found it."""
+
+    number: int
+    status: Status
+    title: str  # the plan's heading, or the slug of its file while the plan has none
+    file: Path
+    changed: bool  # the store has uncommitted changes in the plan
+
+    @staticmethod
+    def heading_in(text: str) -> str:
+        """Return the first heading in the text of a plan file, or an empty string when the text has none."""
+        return next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), "")
+
+
+@dataclass(frozen=True, slots=True)
+class PlanContent:
+    """What the file of a plan held when `Core.read_plan` read it."""
+
+    file: Path  # where the plan is now; another session may have moved it since it was listed
+    header: str  # the lines between the two `---` marks; empty when the file has no header
+    body: str  # the Markdown after the header
+
+    @staticmethod
+    def header_end(text: str) -> int | None:
+        """Return where the header ends in the text of a plan file: the index of the line break before its closing `---`.
+
+        The header is the lines between a first line of `---` and the next such line. None for a text without a header.
+        """
+        if text.startswith("---\n") and (end := text.find("\n---\n", 3)) != -1:
+            return end
+        return None
+
+
+@dataclass(frozen=True, slots=True)
+class InitReport:
+    """What `Core.init_project` left behind: the folder with the project's plans, and which parts it had to create."""
+
+    plans_dir: Path
+    store_created: bool
+    plans_dir_created: bool
+
+
+@dataclass(frozen=True, slots=True)
+class CommitReport:
+    """What `Core.commit_plans` did: the commit it made, and whether the push to the store's remote failed."""
+
+    summary: str  # Git's summary of the commit
+    push_error: str | None  # why the push failed; None when it worked or the store has no remote
+
+
+@dataclass(frozen=True, slots=True)
+class MoveReport:
+    """What `Core.move_plan` did: where the plan is now, and the commit of the move."""
+
+    plan_file: Path
+    commit: CommitReport | None  # None = no commit was made
+    changes_wait: bool  # the plan had uncommitted changes, and the move left them for the user's word
+
+
+@dataclass(frozen=True, slots=True)
+class SkillStubReport:
+    """What `Core.install_skill_stub` left behind: the file of the stub, and whether it had to write it."""
+
+    stub_file: Path
+    written: bool  # False = the same stub was already there
