@@ -102,6 +102,7 @@ folder. It also removes each status folder that is empty.
 | `planning/`  | The task is being planned, in one session or in several.    |
 | `approved/`  | You approved the task. Nobody has started the work.         |
 | `doing/`     | The work goes on: building, review, fixes, changes.         |
+| `paused/`    | You put the task off on purpose. It keeps all its text.     |
 | `done/`      | You accepted the result. The outcome is written.            |
 | `cancelled/` | You decided not to do it. The reason is written.            |
 
@@ -119,6 +120,12 @@ is deleted: it leaves the folder, and only the store's history keeps it. A findi
 as the tasks, and the number of a deleted finding is never given again.
 Only what you ask for goes straight to `new/`.
 
+A good task that you cannot or do not want to do now goes to `paused/`.
+It leaves your way: the TUI folds the group. It keeps all its text, so
+the work goes on later from where it stopped. A paused task is
+unfinished: agents read it with the other unfinished tasks, and tell you
+when a new decision goes against it. An agent never takes it up unasked.
+
 The header has up to four fields:
 
 ```markdown
@@ -135,6 +142,10 @@ information for you and the agents: it sets no order between tasks.
 `closed` is the date you called the task done or cancelled it.
 `plankit move` writes it, and removes it when you return to the task.
 
+A paused task may have one more field, `paused`, with the reason you
+named, such as `paused: waits for task 38`. `plankit move` removes it
+when the task leaves `paused/`.
+
 Moves between statuses:
 
 - `inbox -> new`, `inbox -> cancelled`: you accept or cancel a finding.
@@ -150,7 +161,13 @@ Moves between statuses:
 - `doing -> done`: you accept the result. Only you can.
 - `approved`, `doing -> planning`: the task no longer holds and must be
   planned again.
-- `new`, `planning`, `approved`, `doing -> cancelled`: only you decide.
+- `new`, `planning -> paused`: you pause the task. Only you decide. A
+  task in `approved/` or `doing/` cannot be paused.
+- `paused -> planning`, `paused -> new`: you take the task up again.
+  Only you decide. Back in `planning/`, the agent first checks the
+  decisions against the code.
+- `new`, `planning`, `approved`, `doing`, `paused -> cancelled`: only
+  you decide.
 - `done -> doing`, `cancelled -> new`: you return to a task.
 
 You can ask your agent for a review: "review task 18", or "review task
@@ -279,7 +296,7 @@ prints the rules of a review, which the skill keeps apart.
 
 An agent commits a task's text only on your word: "commit", a word that
 settles the task, which is "approve", "done", "cancel", "put it aside",
-or "to new" and "delete" for a finding, or a request for a review of a
+"pause", or "to new" and "delete" for a finding, or a request for a review of a
 task in `planning/`. The commit
 before that review makes the diff after it show only what the review
 changed. A review of the work commits nothing. So a new or changed task
@@ -288,14 +305,16 @@ edit it, until you decide. You can also commit a task yourself, with
 one key of the [TUI](#tui).
 
 `plankit move` makes the commit for a word that settles the task: a move
-to `approved`, `done`, or `cancelled` is committed at once, with the
-task's uncommitted text. So is the move from `inbox` to `new`, which
+to `approved`, `paused`, `done`, or `cancelled` is committed at once, with the
+task's uncommitted text: no unread edit hides in a folded group of the
+TUI. So is the move from `inbox` to `new`, which
 accepts a finding. So is the move from `planning` to `new`: the commit
 keeps the full text in the history, and the agent cuts the task after
 it, so you see the cut as a diff. Any other move is committed
 only when the task has no uncommitted change. That commit holds the move
 and none of the task's text, except the `closed` line that a return
-removes. After it your editor shows the task's later edits as a diff,
+removes and the `paused` line that a move out of `paused/` removes.
+After it your editor shows the task's later edits as a diff,
 not as a new file. A task with uncommitted text is moved and waits for
 your "commit". The message of the commit is the status change, such as
 `planning -> approved`.
@@ -320,8 +339,8 @@ plankit
 ```
 
 The left side lists the tasks of the current project by status: `doing`,
-`approved`, `planning`, `new`, the findings of `inbox`, then `done` and
-`cancelled`, which are folded until you open them. Inside a status, the task with the latest
+`approved`, `planning`, `new`, the findings of `inbox`, then `paused`,
+`done`, and `cancelled`, which are folded until you open them. Inside a status, the task with the latest
 change comes first: an edit of its text, also one that is not committed,
 or a move to this status. A commit is no change. The order uses the time
 the file was last saved, so after the store is restored with

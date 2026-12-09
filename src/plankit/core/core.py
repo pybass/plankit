@@ -27,10 +27,11 @@ from plankit.core.models import (
 # The statuses a task may move to from each status. Keyed by `str`: the current status is read from a folder's name.
 ALLOWED_MOVES: dict[str, tuple[Status, ...]] = {
     "inbox": ("new", "cancelled"),
-    "new": ("planning", "doing", "cancelled"),
-    "planning": ("approved", "new", "cancelled"),
+    "new": ("planning", "doing", "paused", "cancelled"),
+    "planning": ("approved", "new", "paused", "cancelled"),
     "approved": ("doing", "planning", "cancelled"),
     "doing": ("done", "planning", "cancelled"),
+    "paused": ("planning", "new", "cancelled"),
     "done": ("doing",),
     "cancelled": ("new",),
 }
@@ -134,8 +135,9 @@ class Core:
         changed = {int(match[1]) for entry in entries.split("\0") if (match := re.search(r"/(\d+)-[^/]*\.md$", entry))}
         tasks = []
         # What is in work comes first, then the statuses from the nearest to the work to the farthest; closed tasks come last.
-        # The findings of the inbox are not tasks yet, so they come after `new`.
-        statuses: tuple[Status, ...] = ("doing", "approved", "planning", "new", "inbox", "done", "cancelled")
+        # The findings of the inbox are not tasks yet, so they come after `new`. Paused tasks wait on purpose, so they come
+        # after the inbox, which waits for the user's word.
+        statuses: tuple[Status, ...] = ("doing", "approved", "planning", "new", "inbox", "paused", "done", "cancelled")
         for status in statuses:
             tasks_of_status = []
             for task_file in (tasks_dir / status).glob("*.md"):
@@ -256,9 +258,10 @@ class Core:
         """Move the numbered task of the project to the folder of *status*, and commit it when the rules of a commit say so.
 
         A move to `done` or `cancelled` writes `closed` with today's date as the last line of the task's header, and a
-        move out of them removes that line. The moved file gets the time of the move, so `list_tasks` lists the task
-        first in its new status. A move to `approved`, `done`, or `cancelled`, and a move to `new` from `planning` or
-        `inbox`, is the user's word, so it is always committed, with the task's uncommitted text. The agent cuts the
+        move out of them removes that line. A move out of `paused` removes the `paused` line, the reason of the pause.
+        The moved file gets the time of the move, so `list_tasks` lists the task first in its new status. A move to
+        `approved`, `paused`, `done`, or `cancelled`, and a move to `new` from `planning` or `inbox`, is the user's word,
+        so it is always committed, with the task's uncommitted text: no unread edit hides in a folded group. The agent cuts the
         task only after the move from `planning` to `new`, so the commit of that move keeps the full text in the store's
         history. Any other move is committed only when the task had no uncommitted change; a task that had one is moved
         and left uncommitted, for the user to read. `commit_tasks` makes and pushes the commit, with the status change as the
@@ -267,8 +270,8 @@ class Core:
         removed, so a folder is gone when its last task leaves it; a folder that holds any file, or that cannot be
         removed, stays. A move that is refused removes nothing. Raises PlankitError when the task does not exist, when
         its number has more than one file, when the move is not in `ALLOWED_MOVES`, when the task's text cannot be read
-        or written for `closed`, when a task without a header moves to `done` or `cancelled`, when the commit fails, or
-        when the folder with the project's tasks is missing.
+        or written for `closed` or `paused`, when a task without a header moves to `done` or `cancelled`, when the commit
+        fails, or when the folder with the project's tasks is missing.
         """
         tasks_dir = self.tasks_dir(project_name)
         pattern = f"*/{number:04d}-*.md"
@@ -283,14 +286,15 @@ class Core:
             )
         closes = status in {"done", "cancelled"}
         old_text = new_text = None
-        if closes or current in {"done", "cancelled"}:
+        if closes or current in {"done", "cancelled", "paused"}:
             try:
                 text = task_file.read_text()
             except (OSError, UnicodeDecodeError) as e:
                 raise PlankitError(f"{task_file}: {e}") from e
             # Only the header is changed: the body of a task may hold lines that look like a header.
             if (end := TaskContent.header_end(text)) is not None:
-                lines = [line for line in text[4:end].splitlines() if not line.startswith("closed:")]
+                removed = ("closed:", "paused:") if current == "paused" else ("closed:",)
+                lines = [line for line in text[4:end].splitlines() if not line.startswith(removed)]
                 if closes:
                     lines.append(f"closed: {date.today().isoformat()}")  # noqa: DTZ011  # the user's local day is the date they expect in the task
                 old_text, new_text = text, "---\n" + "".join(f"{line}\n" for line in lines) + text[end + 1 :]
@@ -313,7 +317,7 @@ class Core:
                 moved_file.touch()
             if new_text is not None:
                 _replace_text(moved_file, new_text)
-            if had_changes and status not in {"approved", "done", "cancelled"} and current not in {"planning", "inbox"}:
+            if had_changes and status not in {"approved", "paused", "done", "cancelled"} and current not in {"planning", "inbox"}:
                 return MoveReport(task_file=moved_file, commit=None, changes_wait=True)
             commit = self.commit_tasks(project_name, [number], f"{current} -> {status}")
         except PlankitError:

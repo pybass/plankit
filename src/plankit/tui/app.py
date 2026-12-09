@@ -162,7 +162,7 @@ class PlankitApp(App[None]):
         self._start_task = task  # the number of the task the cursor starts on; None = the first task of the list
         self._project_name: str | None = None  # the project on the screen; None until one is chosen
         # The statuses whose tasks are folded away in the list. Not `_closed`: Textual keeps its own state under that name.
-        self._folded = {"done", "cancelled"}
+        self._folded = {"paused", "done", "cancelled"}
         self._diff_view = False  # the user turned the diff view on; it holds from task to task
         self._has_diff = False  # the task in the right pane has something to compare
         self._has_changes = False  # the task in the right pane has uncommitted changes

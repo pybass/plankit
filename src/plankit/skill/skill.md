@@ -66,9 +66,10 @@ in the store.
 
 `<tasks>/<status>/NNNN-slug.md`
 
-- `<status>` is one of seven folders: `inbox`, `new`, `planning`,
-  `approved`, `doing`, `done`, `cancelled`. The folder is the task's
-  status; the file has no status field. Never make any other folder.
+- `<status>` is one of eight folders: `inbox`, `new`, `planning`,
+  `approved`, `doing`, `paused`, `done`, `cancelled`. The folder is the
+  task's status; the file has no status field. Never make any other
+  folder.
 - `NNNN` is the task number, four digits. It is the task's id: "task 18"
   is `0018-*.md`.
 - `slug` is three to six lowercase words that name the topic, joined by
@@ -101,8 +102,8 @@ What and why, in one to three sentences.
 ## Work notes
 ```
 
-The header has these four fields and no others. Only `created` is always
-there: never write a field that has no value.
+The header has these four fields, `paused` below, and no others. Only
+`created` is always there: never write a field that has no value.
 
 - `tags`: see "Tags".
 - `refs`: the numbers of the other tasks of this project without which
@@ -114,6 +115,10 @@ there: never write a field that has no value.
 - `closed`: the date the user said "done" or "cancel". `plankit move`
   writes and removes it: never do it yourself. Leave the date at the
   start of Outcome as it is: it says when the work ended.
+- `paused`: why a task in `paused/` waits, such as
+  `paused: waits for task 38`. Write it only when the user names a
+  reason. See "Pausing a task". `plankit move` removes it when the task
+  leaves `paused/`.
 
 Before you plan a task, carry it out, or review it, read the tasks in
 its `refs`. When the task needs something from a listed task that does
@@ -162,13 +167,16 @@ edits.
   comes from the same sequence as the tasks, and it keeps the number when
   it becomes a task.
 - `new/`: a note that nobody works on now. It is the first stage of a
-  task, whatever its age: a task returned from `planning/` or
-  `cancelled/` is here too.
+  task, whatever its age: a task returned from `planning/`, `paused/`,
+  or `cancelled/` is here too.
 - `planning/`: the task is being planned, in one session or in several.
 - `approved/`: the user approved the task. Nobody has started the work.
 - `doing/`: the work goes on, in one session or in many: building,
   review, fixes, changes the user asks for. The task stays here until the
   user calls it done.
+- `paused/`: the user put the task off on purpose. It keeps all its
+  text, so the work goes on later from where it stopped. It is
+  unfinished, but nobody works on it.
 - `done/`: the user accepted the result. Outcome says what happened.
 - `cancelled/`: the user decided not to do it. Outcome says why.
 
@@ -182,9 +190,9 @@ write to the old one: that would make a second file with the same number.
 A number lives in one folder only.
 
 The command commits the task itself and says whether it did: always on a
-move to `approved`, `done`, or `cancelled`, and on `planning -> new` and
-`inbox -> new`, with the task's uncommitted text, and on any other move
-only when the task has no uncommitted change.
+move to `approved`, `paused`, `done`, or `cancelled`, and on
+`planning -> new` and `inbox -> new`, with the task's uncommitted text,
+and on any other move only when the task has no uncommitted change.
 
 Allowed moves, and who decides:
 
@@ -205,8 +213,12 @@ Allowed moves, and who decides:
 - `doing -> done`: only on the user's explicit word.
 - `approved`, `doing -> planning`: the task no longer holds and must be
   planned again. Move it and tell the user.
-- `new`, `planning`, `approved`, `doing -> cancelled`: only on the user's
-  explicit word.
+- `new`, `planning -> paused`: only on the user's explicit word. See
+  "Pausing a task". A task in `approved/` or `doing/` cannot be paused.
+- `paused -> planning`, `paused -> new`: only on the user's explicit
+  word. See "Pausing a task".
+- `new`, `planning`, `approved`, `doing`, `paused -> cancelled`: only on
+  the user's explicit word.
 - `done -> doing`, `cancelled -> new`: only on the user's explicit word.
   Keep the old Outcome.
 
@@ -215,7 +227,8 @@ Only on the user's explicit word, delete a finding with
 commits the finding's text first and then the deletion, so the store's
 history keeps the text. The number is never given again.
 
-A task in `new/` or `approved/` is not a request to work on it.
+A task in `new/`, `approved/`, or `paused/` is not a request to work on
+it. Never take up a paused task unasked.
 
 A task in `new/` has no Decisions, Open questions, Later, or Steps. Move
 it to `planning/` before you add any of them.
@@ -248,6 +261,7 @@ A search of the project does not reach the tasks. Always give the folder.
 - New, with nobody at work on them: `fd -e md . <tasks>/new`
 - Findings that wait for the user: `fd -e md . <tasks>/inbox`
 - In work now: `fd -e md . <tasks>/doing`
+- Put off on purpose: `fd -e md . <tasks>/paused`
 - Titles: `rg '^# ' <tasks>`
 - A tag: `rg '^tags:.*\bbug\b' <tasks>`
 - The tasks that refer to task 18: `rg '^refs:.*\b18\b' <tasks>`
@@ -265,8 +279,8 @@ before you edit anything.
 ## Reading the unfinished tasks
 
 Before you add a task, file a finding, or plan a task, read in full
-every task in `new/`, `planning/`, `approved/`, and `doing/`: a search
-by keyword misses a task written in other words. Do it in each session
+every task in `new/`, `planning/`, `approved/`, `doing/`, and
+`paused/`: a search by keyword misses a task written in other words. Do it in each session
 that plans a task. To add a task, this reading and the inbox are enough:
 do not search the tasks in `done/` and `cancelled/`. To file a finding,
 search `cancelled/` too: see "Filing a finding".
@@ -451,6 +465,26 @@ store's history. Then cut the task back to a note:
   the facts about the dropped decisions.
 
 Leave the cut uncommitted: the user reads it as a diff.
+
+## Pausing a task
+
+A pause puts off a task in `new/` or `planning/` and keeps all its
+text: Decisions, Open questions with their labels, Later, and Work
+notes. Putting a task aside cuts it back to a note. When the user's word
+fits both, ask which one they mean.
+
+- When the user names a reason, write it in the `paused` field of the
+  header first. Then move the task to `paused/`. The move commits the
+  task at once with its uncommitted text, so no unread edit waits in a
+  folded group.
+- Change nothing else in a paused task, except on the user's word.
+- When the user takes the task up again, move it to `planning/` or
+  `new/`. Back in `planning/`, check its decisions against the code
+  before you go on: the code may have changed during the pause. A move to
+  `new/` cuts the task back to a note, as "Putting a task aside" says.
+  When that move says the task was not committed, cut nothing: the cut
+  would lose text the store's history does not have. Tell the user, and
+  cut only after their "commit".
 
 ## Cancelling a task
 
