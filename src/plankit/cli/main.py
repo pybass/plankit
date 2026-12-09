@@ -6,7 +6,7 @@ from typing import Annotated
 from cyclopts import App, Parameter
 
 import plankit
-from plankit.cli.commands import claude_hook, commit, config, init, move, new, path, skill_install, skill_show
+from plankit.cli.commands import claude_hook, commit, config, init, move, new, path, skill_install, skill_show, tags
 from plankit.core.core import Core
 from plankit.core.errors import PlankitError
 lazy from plankit.tui.app import PlankitApp  # Textual loads only when the TUI opens, so the commands stay fast
@@ -20,13 +20,14 @@ app.command(path.run, name="path", sort_key=2)
 app.command(new.run, name="new", sort_key=3)
 app.command(move.run, name="move", sort_key=4)
 app.command(commit.run, name="commit", sort_key=5)
-app.command(config.run, name="config", sort_key=6)
+app.command(tags.run, name="tags", sort_key=6)
+app.command(config.run, name="config", sort_key=7)
 # cyclopts takes the settings of a group of commands on the group itself, not where it is registered.
-skill_app = App(name="skill", sort_key=7, help="Print the skill that teaches an agent to work with the plans, or install it.")
+skill_app = App(name="skill", sort_key=8, help="Print the skill that teaches an agent to work with the plans, or install it.")
 skill_app.command(skill_show.run, name="show", sort_key=1)
 skill_app.command(skill_install.run, name="install", sort_key=2)
 app.command(skill_app)
-app.command(claude_hook.run, name="claude-hook", sort_key=8)
+app.command(claude_hook.run, name="claude-hook", sort_key=9)
 
 
 @app.meta.default

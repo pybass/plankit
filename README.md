@@ -107,7 +107,7 @@ The header has up to four fields:
 ```markdown
 ---
 created: 2026-12-03
-tags: bug, cli
+tags: bug
 refs: 15, 22
 closed: 2026-12-05
 ---
@@ -152,9 +152,11 @@ agent fixes small errors in the plan, or the defects in the work,
 itself. It brings you only what needs your decision, as numbered
 proposals.
 
-Tags are free words on one line, lowercase and singular. Usual tags:
-`bug`, `feature`, `chore`, `agent` for a plan an agent filed on its own,
-`later` for "yes, but not now".
+`tags` come from a closed list. Each tag has a description that tells an
+agent when the tag fits. An agent adds only the tags of the list, and
+when none fits, it adds none. plankit has one tag of its own, `bug`. You
+add your own tags in the [settings](#settings). A tag that already
+stands in a plan and is not in the list stays, and nothing fails on it.
 
 ## Install
 
@@ -200,13 +202,14 @@ It creates the project's folder in the store, and the store itself when
 it is missing. It writes nothing into the project. Then it prints a short
 text to add to the agent rules.
 
-Agents use six more commands:
+Agents use seven more commands:
 
 ```
 plankit path
 plankit new fix-login-bug
 plankit move 18 doing
 plankit commit 18 -m "add steps"
+plankit tags
 plankit config
 plankit skill show
 ```
@@ -230,9 +233,10 @@ store's history, with the message.
 These four stop when the project's folder is missing, so a renamed
 project cannot quietly get an empty set of plans.
 
-`plankit config` prints the [settings](#settings). `plankit skill show`
-prints the skill, and `plankit skill show review` prints the rules of a
-review, which the skill keeps apart.
+`plankit tags` prints the list of [tags](#plans), each with its
+description. `plankit config` prints the [settings](#settings).
+`plankit skill show` prints the skill, and `plankit skill show review`
+prints the rules of a review, which the skill keeps apart.
 
 An agent commits a plan's text only on your word: "commit", a word that
 settles the plan, which is "approve", "done", "cancel", or "put it
@@ -346,6 +350,10 @@ default_agents = ["claude", "codex"]
 
 [tui]
 theme = "nord"
+
+[tags]
+cli = "The plan changes a command."
+tui = "The plan changes the TUI."
 ```
 
 `default_agents` names the agents that review when your request names
@@ -365,6 +373,14 @@ the colours of your terminal. [TUI](#tui) tells how to see all the names
 and try them. Without the setting, the TUI starts in Textual's default
 theme, or in the theme that Textual's `TEXTUAL_THEME` environment
 variable names. The setting wins over the variable.
+
+`[tags]` adds your tags to the list that `plankit tags` prints. The
+description tells an agent when the tag fits, so write it for the agent.
+A tag name is lowercase Latin letters and digits, with one hyphen
+between words, such as `data-import`. It starts with a letter and has at
+most 30 characters. A description is one line of text. A tag with the
+name `bug` replaces the description of plankit's own `bug`. Without the
+table, the list holds `bug` alone.
 
 `plankit config` prints each setting: the value from the file, or the
 default. Every `plankit` command reads the file. A mistake in it, such as

@@ -17,3 +17,7 @@ def run(*, core: params.InjectedCore) -> None:
     else:
         # ensure_ascii=False: JSON escapes a character outside the BMP as two halves, and TOML refuses such an escape.
         print(f"tui.theme = {json.dumps(theme, ensure_ascii=False)}")
+    if not core.config.tags:
+        print("# no tags are set: only the system tags of `plankit tags`")
+    for name, description in core.config.tags.items():
+        print(f"tags.{name} = {json.dumps(description, ensure_ascii=False)}")

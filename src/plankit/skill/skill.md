@@ -80,7 +80,7 @@ could take the same number.
 ```markdown
 ---
 created: 2026-12-03
-tags: bug, cli
+tags: bug
 refs: 15, 22
 closed: 2026-12-05
 ---
@@ -202,14 +202,21 @@ it to `planning/` before you add any of them.
 
 ## Tags
 
-Tags are free words on one line: `tags: bug, cli`. Lowercase, singular.
+Tags stand on one line of the header, separated by commas. They come
+from a closed list: the tag `bug`, which comes with plankit, and the
+user's tags. The user writes them in the `[tags]` table of the store's
+`config.toml`, and they hold for all projects. A user's tag with the
+name `bug` replaces the one of plankit.
 
-- Usual tags: `bug`, `feature`, `chore`.
-- `agent`: an agent filed the plan without being asked.
-- `later`: the user said "yes, but not now".
+Before you tag a plan, run `plankit tags`. It prints each tag with a
+description that says when the tag fits.
 
-Before you add a new tag, run `rg '^tags:' <plans>` and reuse a tag that
-fits. Write `bug`, never `bugs` or `fix`.
+- Add only the tags that `plankit tags` prints, and only when the
+  description fits the plan.
+- When no tag fits, add none. Do not propose a new tag: only the user
+  adds a tag to the list.
+- A tag that already stands in a plan and is not in the list stays.
+  Leave it as it is.
 
 ## Finding plans
 
@@ -273,7 +280,6 @@ While doing other work you may see a real problem that you will not fix
 now: a defect the current change did not cause, or a fix too large for the
 task. File it without asking, as a plan created with `plankit new`.
 
-- Add the `agent` tag.
 - Say what is wrong, where in the code, and why it is not fixed now.
 - Read the unfinished plans first. Do not file what one of them covers.
 - Do not file style remarks or anything you can fix inside the task.

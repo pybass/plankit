@@ -34,6 +34,14 @@ ALLOWED_MOVES: dict[str, tuple[Status, ...]] = {
     "cancelled": ("new",),
 }
 
+# The tags that come with plankit, for every store; see `Core.tags`.
+SYSTEM_TAGS = {
+    "bug": (
+        "Something that exists works wrong: it fails, or it does not do what the docs or an earlier decision say. "
+        "A missing ability, or a wish to change a design, is not a bug."
+    ),
+}
+
 
 class Core:
     """The application without an interface: owns the plan store and every operation on it.
@@ -336,6 +344,14 @@ class Core:
                 return plan_file
             finally:
                 reservation.unlink()
+
+    def tags(self) -> dict[str, str]:
+        """Return the tags an agent may put on a plan, each with the description that tells when it fits.
+
+        The list is the system tags of plankit and the user's tags from the config file. A user's tag replaces the
+        system tag of the same name.
+        """
+        return SYSTEM_TAGS | self.config.tags
 
     @staticmethod
     def skill_text(part: SkillPart | None = None) -> str:

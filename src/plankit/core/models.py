@@ -1,5 +1,7 @@
+import re
 import tomllib
-from dataclasses import dataclass
+import unicodedata
+from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Literal
@@ -30,12 +32,14 @@ class Config:
 
     review: ReviewConfig = ReviewConfig()
     tui: TuiConfig = TuiConfig()
+    tags: dict[str, str] = field(default_factory=dict)  # the user's tags: name -> when the tag fits; see `Core.tags`
 
     @classmethod
     def from_file(cls, config_file: Path) -> Config:
         """Read and check the config file; a missing file gives the defaults.
 
-        Raises PlankitError that names the file and the mistake: broken TOML, an unknown key, or a value of a wrong type.
+        Raises PlankitError that names the file and the mistake: broken TOML, an unknown key, a value of a wrong type,
+        or a tag whose name or description has a wrong form.
         An unknown key is a mistake so that a misspelled setting is not silently ignored.
         """
         try:
@@ -45,7 +49,7 @@ class Config:
             return cls()
         except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
             raise PlankitError(f"{config_file}: {e}") from e
-        if unknown := sorted(data.keys() - {"review", "tui"}):
+        if unknown := sorted(data.keys() - {"review", "tui", "tags"}):
             raise PlankitError(f"{config_file}: unknown key `{unknown[0]}`.")
         review = data.get("review", {})
         if not isinstance(review, dict):
@@ -63,7 +67,26 @@ class Config:
         theme = tui.get("theme")
         if theme is not None and not isinstance(theme, str):
             raise PlankitError(f'{config_file}: `tui.theme` must be the name of a theme, such as "nord".')
-        return cls(review=ReviewConfig(default_agents=tuple(default_agents)), tui=TuiConfig(theme=theme))
+        tags = data.get("tags", {})
+        if not isinstance(tags, dict):
+            raise PlankitError(f"{config_file}: `tags` must be a table.")
+        for name, description in tags.items():
+            if len(name) > 30 or not re.fullmatch(r"[a-z][a-z0-9]*(-[a-z0-9]+)*", name):
+                raise PlankitError(
+                    f"{config_file}: the tag name `{name}` is wrong. A tag name is lowercase Latin letters and digits, "
+                    "with one hyphen between words, such as `data-import`. It starts with a letter and has at most 30 characters."
+                )
+            # A dotted key or a `[tags.cli]` table gives a valid name with a table as its value.
+            if not isinstance(description, str):
+                raise PlankitError(
+                    f'{config_file}: `tags.{name}` must be a description in quotes, such as cli = "The plan changes a command.". '
+                    "A tag name has no dot."
+                )
+            # Cc holds the control characters and most line breaks, Zl and Zp the other two that Python splits lines at.
+            # `plankit config` prints a description back as TOML, which refuses control characters such as DEL.
+            if not description.strip() or any(unicodedata.category(char) in {"Cc", "Zl", "Zp"} for char in description):
+                raise PlankitError(f"{config_file}: the description of the tag `{name}` must be one line of text.")
+        return cls(review=ReviewConfig(default_agents=tuple(default_agents)), tui=TuiConfig(theme=theme), tags=tags)
 
 
 @dataclass(frozen=True, slots=True)
