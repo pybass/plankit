@@ -360,7 +360,8 @@ changes the store in one way only: `C` commits a task.
 | `r`     | Read the list of tasks again.                                 |
 | `q`     | Quit.                                                         |
 
-In the text of a task, the arrow and page keys scroll it.
+In the text of a task, the arrow and page keys scroll it. The letter
+keys and `[` `]` work on the Russian layout too.
 
 The diff shows what changed in a task since its last commit, so you see
 what an agent wrote before you say "commit". It is the whole file as its

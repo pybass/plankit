@@ -103,14 +103,22 @@ class PlankitApp(App[None]):
     # The keys that `check_action` hides come last, and the keys before them then keep their places. `C` stands before
     # the keys of the diff: a task that has a diff has something to commit too.
     # The two keys of the changes share a group, so the line of keys shows them as one entry, `[ ] Change`.
+    # Each key has a second one: the letter on the same key of the Russian layout, where the terminal sends that letter.
+    # The line of keys shows only the first key of an action.
     BINDINGS: ClassVar[list[BindingType]] = [
-        ("p", "pick_project", "Project"),
-        ("r", "reload", "Reload"),
-        ("q", "quit", "Quit"),
-        ("C", "commit", "Commit"),
-        ("d", "toggle_diff", "Diff"),
-        Binding("left_square_bracket", "scroll_to_change(-1)", "Previous change", key_display="[", group=Binding.Group("Change")),
-        Binding("right_square_bracket", "scroll_to_change(1)", "Next change", key_display="]", group=Binding.Group("Change")),
+        ("p,з", "pick_project", "Project"),
+        ("r,к", "reload", "Reload"),
+        ("q,й", "quit", "Quit"),
+        ("C,С", "commit", "Commit"),  # noqa: RUF001  # the second key is the Cyrillic letter on purpose
+        ("d,в", "toggle_diff", "Diff"),
+        Binding(
+            "left_square_bracket,х",  # noqa: RUF001  # the second key is the Cyrillic letter on purpose
+            "scroll_to_change(-1)",
+            "Previous change",
+            key_display="[",
+            group=Binding.Group("Change"),
+        ),
+        Binding("right_square_bracket,ъ", "scroll_to_change(1)", "Next change", key_display="]", group=Binding.Group("Change")),
         Binding("escape", "focus_list", "Back to the list", show=False),
     ]
 
