@@ -280,8 +280,12 @@ plankit
 
 The left side lists the plans of the current project by status: `doing`,
 `approved`, `planning`, `new`, then `done` and `cancelled`, which are
-folded until you open them. A `●` marks a plan with
-uncommitted changes. The right side shows the selected plan. The TUI
+folded until you open them. Inside a status, the plan with the latest
+change comes first: an edit of its text, also one that is not committed,
+or a move to this status. A commit is no change. The order uses the time
+the file was last saved, so after the store is restored with
+`git clone` it says little until the plans change again. A `●` marks a
+plan with uncommitted changes. The right side shows the selected plan. The TUI
 changes the store in one way only: `C` commits a plan.
 
 | Key     | What it does                                                  |

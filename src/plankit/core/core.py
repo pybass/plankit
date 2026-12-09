@@ -118,8 +118,10 @@ class Core:
         return sorted(path.name for path in self.projects_dir.iterdir() if path.is_dir())
 
     def list_plans(self, project_name: str) -> list[Plan]:
-        """Return every plan of the project by status, the plans in work first, and by number inside a status.
+        """Return every plan of the project by status, the plans in work first, and the latest change first inside a status.
 
+        The time of a plan's last change is the time its file was last saved: an edit, also one that is not committed,
+        and a move by `move_plan`. Plans saved at the same moment go by number, the highest first.
         Each plan says whether the store has uncommitted changes in it. A file that is not named as a plan is left out.
         A plan with no heading, or with a file that cannot be read, has its slug as the title.
         Raises PlankitError when the folder with the project's plans is missing, or when Git cannot read the store.
@@ -133,18 +135,23 @@ class Core:
         # What is in work comes first, then the statuses from the nearest to the work to the farthest; closed plans come last.
         statuses: tuple[Status, ...] = ("doing", "approved", "planning", "new", "done", "cancelled")
         for status in statuses:
-            for plan_file in sorted((plans_dir / status).glob("*.md")):
+            plans_of_status = []
+            for plan_file in (plans_dir / status).glob("*.md"):
                 match = re.fullmatch(r"(\d+)-(.+)\.md", plan_file.name)
                 if not match:
                     continue
+                saved_at = 0  # a file whose time cannot be read goes last in its status
                 try:
+                    saved_at = plan_file.stat().st_mtime_ns
                     title = Plan.heading_in(plan_file.read_text()) or match[2]
                 except FileNotFoundError:
                     continue  # another session moved the plan after the folder was listed; the next call finds it
                 except OSError, UnicodeDecodeError:
                     title = match[2]  # the plan is listed all the same; `read_plan` says why its file cannot be read
                 number = int(match[1])
-                plans.append(Plan(number=number, status=status, title=title, file=plan_file, changed=number in changed))
+                plan = Plan(number=number, status=status, title=title, file=plan_file, changed=number in changed)
+                plans_of_status.append((saved_at, plan))
+            plans += [plan for _, plan in sorted(plans_of_status, key=lambda item: (item[0], item[1].number), reverse=True)]
         return plans
 
     def read_plan(self, project_name: str, number: int) -> PlanContent:
@@ -234,17 +241,18 @@ class Core:
                 push_error = str(e)
         return CommitReport(summary=summary, push_error=push_error)
 
-    def move_plan(self, project_name: str, number: int, status: Status) -> MoveReport:
+    def move_plan(self, project_name: str, number: int, status: Status) -> MoveReport:  # noqa: PLR0915  # one move and its rollback share the old path, text, and time
         """Move the numbered plan of the project to the folder of *status*, and commit it when the rules of a commit say so.
 
         A move to `done` or `cancelled` writes `closed` with today's date as the last line of the plan's header, and a
-        move out of them removes that line. A move to `approved`, `done`, or `cancelled`, and the move from `planning`
+        move out of them removes that line. The moved file gets the time of the move, so `list_plans` lists the plan
+        first in its new status. A move to `approved`, `done`, or `cancelled`, and the move from `planning`
         to `new`, is the user's word, so it is always committed, with the plan's uncommitted text. The agent cuts the
         plan only after the move from `planning` to `new`, so the commit of that move keeps the full text in the store's
         history. Any other move is committed only when the plan had no uncommitted change; a plan that had one is moved
         and left uncommitted, for the user to read. `commit_plans` makes and pushes the commit, with the status change as the
         message. When the header cannot be written or the commit fails, the plan is put back where it was, with its old
-        text. After the move, also when the plan was put back, every status folder of the project that is empty is
+        text and time. After the move, also when the plan was put back, every status folder of the project that is empty is
         removed, so a folder is gone when its last plan leaves it; a folder that holds any file, or that cannot be
         removed, stays. A move that is refused removes nothing. Raises PlankitError when the plan does not exist, when
         its number has more than one file, when the move is not in `ALLOWED_MOVES`, when the plan's text cannot be read
@@ -277,6 +285,9 @@ class Core:
                 old_text, new_text = text, "---\n" + "".join(f"{line}\n" for line in lines) + text[end + 1 :]
             elif closes:
                 raise PlankitError(f"{plan_file} has no header for `closed`. Start it with `---`, a `created:` line, and `---`.")
+        old_times = None  # only the order of `list_plans` needs the time, so a file whose time cannot be read still moves
+        with contextlib.suppress(OSError):
+            old_times = plan_file.stat()
         # Read before the move: after it Git shows the plan as changed, deleted at the old path and new at the new one.
         # A plan that was never committed is an untracked file, and it counts as changed.
         had_changes = bool(_git("status", "--porcelain", "--untracked-files=all", "--", f":(glob){pattern}", cwd=plans_dir))
@@ -285,6 +296,10 @@ class Core:
             # Inside the `try` for its `finally`. A failure here is an OSError, so nothing is put back for it.
             moved_file.parent.mkdir(exist_ok=True)
             plan_file.rename(moved_file)
+            # `rename` keeps the file's time, and `list_plans` puts a moved plan first in its status by that time. The move
+            # does not depend on the time, so a failure to set it is passed over.
+            with contextlib.suppress(OSError):
+                moved_file.touch()
             if new_text is not None:
                 _replace_text(moved_file, new_text)
             if had_changes and status not in {"approved", "done", "cancelled"} and (current, status) != ("planning", "new"):
@@ -297,6 +312,10 @@ class Core:
             moved_file.rename(plan_file)
             if old_text is not None:
                 _replace_text(plan_file, old_text)
+            # The old time keeps the plan in its old place in `list_plans`; only that order depends on it.
+            if old_times is not None:
+                with contextlib.suppress(OSError):
+                    os.utime(plan_file, ns=(old_times.st_atime_ns, old_times.st_mtime_ns))
             _git("reset", "--quiet", "--", f":(glob){pattern}", cwd=plans_dir)
             raise
         finally:
