@@ -236,12 +236,12 @@ review, which the skill keeps apart.
 
 An agent commits a plan's text only on your word: "commit", a word that
 settles the plan, which is "approve", "done", "cancel", or "put it
-aside", or a request for a review of a plan in `planning/`. So a new or
-changed plan stays an uncommitted change in the store, where you find,
-read, and edit it, until you decide. You can also commit a plan
-yourself, with one key of the [TUI](#tui). The commit before that review
-makes the diff after it show only what the review changed. A review of
-the work commits nothing.
+aside", or a request for a review of a plan in `planning/`. The commit
+before that review makes the diff after it show only what the review
+changed. A review of the work commits nothing. So a new or changed plan
+stays an uncommitted change in the store, where you find, read, and
+edit it, until you decide. You can also commit a plan yourself, with
+one key of the [TUI](#tui).
 
 `plankit move` makes the commit for a word that settles the plan: a move
 to `approved`, `done`, or `cancelled` is committed at once, with the

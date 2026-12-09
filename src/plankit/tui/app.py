@@ -1,8 +1,8 @@
 """TUI client: a terminal screen that shows the plans of the store's projects and commits their changes."""
 
-from functools import partial
 from itertools import groupby
 from pathlib import Path
+from threading import Lock
 from typing import ClassVar
 
 from rich.style import Style
@@ -168,6 +168,7 @@ class PlankitApp(App[None]):
         self._has_changes = False  # the plan in the right pane has uncommitted changes
         # The commits that run now: the worker of each, with its project and the number of its plan.
         self._commits: dict[Worker[CommitReport | None], tuple[str, int]] = {}
+        self._commit_lock = Lock()  # held by the commit that works in the store; the others of `_commits` wait for it
         # The plan in the right pane, and whether the pane shows its diff; a change of either resets the pane's scroll.
         self._shown: tuple[int | None, bool] = (None, False)
 
@@ -336,7 +337,7 @@ class PlankitApp(App[None]):
 
         The plan is committed as it is on disk. The commit also pushes, and a remote may answer late, so it runs in a
         thread: the TUI takes keys meanwhile, and `on_worker_state_changed` shows the result. While the commit of a plan
-        runs, the key does nothing on that plan.
+        runs, the key does nothing on that plan, and the commit of another plan waits for its end.
         """
         node = self.query_one(Tree).cursor_node
         if self._project_name is None or node is None or not isinstance(node.data, Plan):
@@ -345,8 +346,14 @@ class PlankitApp(App[None]):
         if (project_name, number) in self._commits.values():
             return
         self.notify(f"Committing plan {number}…", markup=False)
+
+        def commit() -> CommitReport | None:
+            # One commit at a time: two at once may fail on the lock of the store's index, and the remote refuses the
+            # push of one of them.
+            with self._commit_lock:
+                return self._core.commit_plans(project_name, [number], "saved")
+
         # `exit_on_error=False`: by default an error raised in a worker closes the TUI, and a commit may fail.
-        commit = partial(self._core.commit_plans, project_name, [number], "saved")
         self._commits[self.run_worker(commit, thread=True, exit_on_error=False)] = (project_name, number)
 
     def on_worker_state_changed(self, event: Worker.StateChanged) -> None:
@@ -364,7 +371,7 @@ class PlankitApp(App[None]):
             self.notify(f"Plan {number} is not committed: {error}", severity="error", markup=False)
         elif error is not None:
             raise error
-        elif report is None:  # another session committed the plan after the key was pressed
+        elif report is None:  # the plan was committed, or its change undone, after the TUI last showed it
             self.notify(f"Plan {number} has no changes to commit", markup=False)
         elif report.push_error is not None:
             self.notify(f"Plan {number} committed, but the push failed: {report.push_error}", severity="warning", markup=False)
