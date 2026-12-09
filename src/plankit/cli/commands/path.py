@@ -4,20 +4,20 @@ from pathlib import Path
 from plankit.cli import params, session
 
 
-def run(plan: int | None = None, *, core: params.InjectedCore) -> None:
-    """Print the folder with this project's plans, or the file of one plan.
+def run(task: int | None = None, *, core: params.InjectedCore) -> None:
+    """Print the folder with this project's tasks, or the file of one task.
 
     Parameters
     ----------
-    plan
-        The number of a plan. With it, the path of that plan's file is printed.
+    task
+        The number of a task. With it, the path of that task's file is printed.
     core
         Injected by the launcher.
 
     """
     project_name = core.project_name_at(Path.cwd())
-    if plan is None:
-        print(core.plans_dir(project_name))
+    if task is None:
+        print(core.tasks_dir(project_name))
         return
-    print(core.plan_file(project_name, plan))
-    session.bind(core, project_name, plan)
+    print(core.task_file(project_name, task))
+    session.bind(core, project_name, task)

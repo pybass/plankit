@@ -11,7 +11,7 @@ from plankit.core.core import Core
 from plankit.core.errors import PlankitError
 lazy from plankit.tui.app import PlankitApp  # Textual loads only when the TUI opens, so the commands stay fast
 
-app = App(name="plankit", help=f"{plankit.__doc__}\n\nWithout a command, `plankit` opens a TUI to read the plans.")
+app = App(name="plankit", help=f"{plankit.__doc__}\n\nWithout a command, `plankit` opens a TUI to read the tasks.")
 app["--help"].show = False  # both flags keep working; they are just noise in the command list
 app["--version"].show = False
 # Explicit sort_key on every command fixes the help order (cyclopts sorts alphabetically without it).
@@ -23,7 +23,7 @@ app.command(commit.run, name="commit", sort_key=5)
 app.command(tags.run, name="tags", sort_key=6)
 app.command(config.run, name="config", sort_key=7)
 # cyclopts takes the settings of a group of commands on the group itself, not where it is registered.
-skill_app = App(name="skill", sort_key=8, help="Print the skill that teaches an agent to work with the plans, or install it.")
+skill_app = App(name="skill", sort_key=8, help="Print the skill that teaches an agent to work with the tasks, or install it.")
 skill_app.command(skill_show.run, name="show", sort_key=1)
 skill_app.command(skill_install.run, name="install", sort_key=2)
 app.command(skill_app)
@@ -31,22 +31,22 @@ app.command(claude_hook.run, name="claude-hook", sort_key=9)
 
 
 @app.meta.default
-def launcher(*tokens: Annotated[str, Parameter(show=False, allow_leading_hyphen=True)], plan: int | None = None) -> None:
+def launcher(*tokens: Annotated[str, Parameter(show=False, allow_leading_hyphen=True)], task: int | None = None) -> None:
     """Run the selected command, building the Core only when it asks for one; with no command, open the TUI.
 
     Parameters
     ----------
     *tokens
         The command and its arguments, as typed.
-    plan
-        Open the TUI with the cursor on the plan with this number.
+    task
+        Open the TUI with the cursor on the task with this number.
 
     """
-    if plan is not None and tokens:
-        raise PlankitError("`--plan` opens the TUI, so it goes without a command.")
-    # Without a terminal `plankit` prints the help, also with `--plan`: an agent or a script that runs it would hang in the TUI.
+    if task is not None and tokens:
+        raise PlankitError("`--task` opens the TUI, so it goes without a command.")
+    # Without a terminal `plankit` prints the help, also with `--task`: an agent or a script that runs it would hang in the TUI.
     if not tokens and sys.stdin.isatty() and sys.stdout.isatty():
-        PlankitApp(Core.from_environment(), plan).run()
+        PlankitApp(Core.from_environment(), task).run()
         return
     command, bound, ignored = app.parse_args(tokens)
     if "core" not in ignored:  # --help, --version and a bare `plankit` take no core

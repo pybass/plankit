@@ -7,10 +7,10 @@ from plankit.core.errors import PlankitError
 
 
 def run(*, core: params.InjectedCore) -> None:
-    """Name a Claude Code session after the plan it works on; made for a `UserPromptSubmit` hook of Claude Code.
+    """Name a Claude Code session after the task it works on; made for a `UserPromptSubmit` hook of Claude Code.
 
     Reads the hook's JSON from standard input. Prints the name once, in the hook's answer format, when an agent of
-    the session has opened or moved a plan. Otherwise prints nothing.
+    the session has opened or moved a task. Otherwise prints nothing.
 
     Parameters
     ----------

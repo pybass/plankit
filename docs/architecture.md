@@ -5,7 +5,7 @@ The rules that guide a change to the code. What plankit does is in the
 
 ## Layers
 
-- `core/` is the whole application without an interface: the plan store
+- `core/` is the whole application without an interface: the task store
   and every operation on it.
 - A client, `cli/` or `tui/`, is thin. It takes the input, calls `Core`,
   and shows the result. No rule of the application is written in a
@@ -16,7 +16,7 @@ The rules that guide a change to the code. What plankit does is in the
 ## Core
 
 - One `Core` class holds every operation. It has no data-access layer
-  and no feature services: plankit has one feature, the plans.
+  and no feature services: plankit has one feature, the tasks.
 - `Core` is built from the store's folder. `core` picks that folder for
   the user: the one that `PLANKIT_DIR` names, or `~/.plankit`. A client
   never picks it, so all clients work with the same store.
@@ -60,9 +60,9 @@ The rules that guide a change to the code. What plankit does is in the
 
 - The TUI is built on Textual. The CLI imports it with `lazy from`, so
   Textual loads only when the TUI opens, and the commands stay fast.
-- The TUI keeps no copy of the store. It asks `Core` for a plan each
-  time it shows the plan, and for the list of plans on a reload: another
-  session may change or move a plan at any moment.
+- The TUI keeps no copy of the store. It asks `Core` for a task each
+  time it shows the task, and for the list of tasks on a reload: another
+  session may change or move a task at any moment.
 - A `PlankitError` in the TUI becomes a message on the screen, never an
   exit.
 - The TUI checks the name of the theme from the settings. `core` cannot:

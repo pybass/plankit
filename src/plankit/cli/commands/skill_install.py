@@ -12,8 +12,9 @@ def run(folder: Path, *, force: Annotated[bool, Parameter(negative="")] = False,
     """Install the skill for one agent: write a stub as `plankit/SKILL.md` in the folder where the agent keeps its skills.
 
     The stub holds the skill's name and description, and tells the agent to take the text from `plankit skill show`.
-    So the agent follows the skill of the installed plankit, and an upgrade of plankit needs no new install. The same
-    stub that is already there stays untouched. Anything else at `plankit` in the folder stops the command.
+    So the agent follows the skill of the installed plankit, and an upgrade of plankit needs a new install only when
+    it changes the stub. The same stub that is already there stays untouched. Anything else at `plankit` in the
+    folder stops the command.
 
     Parameters
     ----------

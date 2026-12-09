@@ -7,7 +7,7 @@ from plankit.core.models import CommitReport
 
 
 def print_commit(report: CommitReport) -> None:
-    """Print Git's summary of a commit in the plan store, and a warning on stderr when the push to the remote failed."""
+    """Print Git's summary of a commit in the task store, and a warning on stderr when the push to the remote failed."""
     print(report.summary)
     if report.push_error is not None:
         # An agent, not the user, usually reads this, so the warning asks to be passed on.

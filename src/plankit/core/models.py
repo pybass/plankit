@@ -8,13 +8,13 @@ from typing import Literal
 
 from plankit.core.errors import PlankitError
 
-type Status = Literal["new", "planning", "approved", "doing", "done", "cancelled"]  # a plan's status: the name of its folder
+type Status = Literal["new", "planning", "approved", "doing", "done", "cancelled"]  # a task's status: the name of its folder
 type SkillPart = Literal["review"]  # a part of the skill kept apart from its main text: an agent reads it only when it needs it
 
 
 @dataclass(frozen=True, slots=True)
 class ReviewConfig:
-    """The `[review]` table of the config file: the settings of a review of a plan or of the work done on it."""
+    """The `[review]` table of the config file: the settings of a review of a task or of the work done on it."""
 
     default_agents: tuple[str, ...] = ()  # who reviews when a request names no agent; empty = one of the main agent's kind
 
@@ -79,7 +79,7 @@ class Config:
             # A dotted key or a `[tags.cli]` table gives a valid name with a table as its value.
             if not isinstance(description, str):
                 raise PlankitError(
-                    f'{config_file}: `tags.{name}` must be a description in quotes, such as cli = "The plan changes a command.". '
+                    f'{config_file}: `tags.{name}` must be a description in quotes, such as cli = "The task changes a command.". '
                     "A tag name has no dot."
                 )
             # Cc holds the control characters and most line breaks, Zl and Zp the other two that Python splits lines at.
@@ -90,24 +90,24 @@ class Config:
 
 
 @dataclass(frozen=True, slots=True)
-class Plan:
-    """One plan in the list of a project's plans, as `Core.list_plans` found it."""
+class Task:
+    """One task in the list of a project's tasks, as `Core.list_tasks` found it."""
 
     number: int
     status: Status
-    title: str  # the plan's heading, or the slug of its file while the plan has none
+    title: str  # the task's heading, or the slug of its file while the task has none
     file: Path
-    changed: bool  # the store has uncommitted changes in the plan
+    changed: bool  # the store has uncommitted changes in the task
 
     @staticmethod
     def heading_in(text: str) -> str:
-        """Return the first heading in the text of a plan file, or an empty string when the text has none."""
+        """Return the first heading in the text of a task file, or an empty string when the text has none."""
         return next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), "")
 
 
 @dataclass(frozen=True, slots=True)
 class DiffLine:
-    """One line of the comparison of two texts of a plan file."""
+    """One line of the comparison of two texts of a task file."""
 
     kind: Literal["same", "removed", "added"]
     text: str  # the line without its line break
@@ -132,22 +132,22 @@ class DiffLine:
 
 
 @dataclass(frozen=True, slots=True)
-class PlanContent:
-    """What the file of a plan held when `Core.read_plan` read it."""
+class TaskContent:
+    """What the file of a task held when `Core.read_task` read it."""
 
-    file: Path  # where the plan is now; another session may have moved it since it was listed
+    file: Path  # where the task is now; another session may have moved it since it was listed
     header: str  # the lines between the two `---` marks; empty when the file has no header
     body: str  # the Markdown after the header
     # The whole file, header included, against its text in the store's last commit. None = nothing to compare: the
-    # lines are the same, or the plan was never committed.
+    # lines are the same, or the task was never committed.
     diff: tuple[DiffLine, ...] | None
-    # The store has uncommitted changes in the plan. True also where `diff` is None: for a plan that was never
+    # The store has uncommitted changes in the task. True also where `diff` is None: for a task that was never
     # committed, for one that was moved without a commit, and for a change in the last line break alone.
     changed: bool
 
     @staticmethod
     def header_end(text: str) -> int | None:
-        """Return where the header ends in the text of a plan file: the index of the line break before its closing `---`.
+        """Return where the header ends in the text of a task file: the index of the line break before its closing `---`.
 
         The header is the lines between a first line of `---` and the next such line. None for a text without a header.
         """
@@ -158,16 +158,16 @@ class PlanContent:
 
 @dataclass(frozen=True, slots=True)
 class InitReport:
-    """What `Core.init_project` left behind: the folder with the project's plans, and which parts it had to create."""
+    """What `Core.init_project` left behind: the folder with the project's tasks, and which parts it had to create."""
 
-    plans_dir: Path
+    tasks_dir: Path
     store_created: bool
-    plans_dir_created: bool
+    tasks_dir_created: bool
 
 
 @dataclass(frozen=True, slots=True)
 class CommitReport:
-    """What `Core.commit_plans` did: the commit it made, and whether the push to the store's remote failed."""
+    """What `Core.commit_tasks` did: the commit it made, and whether the push to the store's remote failed."""
 
     summary: str  # Git's summary of the commit
     push_error: str | None  # why the push failed; None when it worked or the store has no remote
@@ -175,11 +175,11 @@ class CommitReport:
 
 @dataclass(frozen=True, slots=True)
 class MoveReport:
-    """What `Core.move_plan` did: where the plan is now, and the commit of the move."""
+    """What `Core.move_task` did: where the task is now, and the commit of the move."""
 
-    plan_file: Path
+    task_file: Path
     commit: CommitReport | None  # None = no commit was made
-    changes_wait: bool  # the plan had uncommitted changes, and the move left them for the user's word
+    changes_wait: bool  # the task had uncommitted changes, and the move left them for the user's word
 
 
 @dataclass(frozen=True, slots=True)

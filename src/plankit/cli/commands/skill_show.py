@@ -4,7 +4,7 @@ from plankit.core.models import SkillPart
 
 
 def run(part: SkillPart | None = None, *, core: params.InjectedCore) -> None:
-    """Print the skill that teaches an agent to work with the plans, as this version of plankit has it.
+    """Print the skill that teaches an agent to work with the tasks, as this version of plankit has it.
 
     An agent runs this command when it loads the stub that `plankit skill install` writes.
 
