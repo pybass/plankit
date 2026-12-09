@@ -199,10 +199,13 @@ class Core:
         return TaskContent(file=task_file, header=header, body=body, diff=diff, changed=bool(status))
 
     def init_project(self, project_name: str) -> InitReport:
-        """Create the folder for the project's tasks, and the store itself when it is missing; what exists stays as it is."""
+        """Create the folder for the project's tasks, and the store itself with its parent folders when it is missing.
+
+        What exists stays as it is.
+        """
         store_created = not (self.store_dir / ".git").exists()
         if store_created:
-            self.store_dir.mkdir(exist_ok=True)
+            self.store_dir.mkdir(parents=True, exist_ok=True)
             _git("init", "--quiet", cwd=self.store_dir)
         tasks_dir = self.projects_dir / project_name
         tasks_dir_created = not tasks_dir.is_dir()
