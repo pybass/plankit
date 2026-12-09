@@ -33,7 +33,8 @@ mistakes.
    accept it.
 6. Keep everything: what was done, what was cancelled, and why.
 7. Let agents find all of it with a plain search of one folder.
-8. Let agents leave a note about a problem they see during other work.
+8. Let agents leave a note about a problem they see during other work,
+   in an inbox apart from your tasks, until you accept or reject it.
 9. See what an agent changed in a task: a diff and the task's history.
 10. Keep it private: the tasks are outside the project, so they cannot
     reach its repository.
@@ -61,8 +62,9 @@ it does not.
   never commits the work of another.
 - Agents search the tasks with `rg` and `fd`. A search of the project
   does not reach them: an agent asks `plankit path` for the folder.
-- Nothing is deleted. Finished and cancelled tasks stay, so a search can
-  still find them.
+- Nothing is deleted, except a finding that you tell an agent to delete,
+  and the store's history keeps even that. Finished and cancelled tasks stay, so a search
+  can still find them.
 - A skill teaches agents how to write and update the files. Its text is
   inside plankit, so the skill and the commands are always of one
   version. The skill's description tells an agent when to load it: for
@@ -79,9 +81,8 @@ it does not.
 
 One task is one file: `<status>/NNNN-slug.md` in the project's folder in
 the store. The number is the task's id, so you can say "look at task 18".
-Numbers are counted per project. A task starts as a short note: an idea,
-a bug, or something an agent noticed. It may grow into decisions and
-steps, and it keeps the outcome.
+Numbers are counted per project. A task starts as a short note: an idea
+or a bug. It may grow into decisions and steps, and it keeps the outcome.
 
 When you talk to an agent, you may call a task a plan, an idea, or a
 note, in any language: "plan 18" is task 18, and "save an idea" creates
@@ -96,6 +97,7 @@ folder. It also removes each status folder that is empty.
 
 | Folder       | Meaning                                                     |
 | ------------ | ----------------------------------------------------------- |
+| `inbox/`     | A finding of an agent. It waits for your word.              |
 | `new/`       | A note that nobody works on now.                            |
 | `planning/`  | The task is being planned, in one session or in several.    |
 | `approved/`  | You approved the task. Nobody has started the work.         |
@@ -106,6 +108,16 @@ folder. It also removes each status folder that is empty.
 You hold two gates: only you approve a task, and only you call it done.
 An agent never closes its own work. A task in `doing/` also tells other
 agents that this part of the project is changing.
+
+An agent that notices a problem during other work writes it into
+`inbox/`, as a finding, and names it in the chat. A finding is not a
+task yet: agents do not plan or carry it out. You read the inbox when it
+suits you, and decide for each finding. Tell an agent, for example "42
+to new", and the finding becomes task 42. Or it moves to `cancelled/`
+with a reason, so that agents do not file the same problem again. Or it
+is deleted: it leaves the folder, and only the store's history keeps it. A finding takes its number from the same sequence
+as the tasks, and the number of a deleted finding is never given again.
+Only what you ask for goes straight to `new/`.
 
 The header has up to four fields:
 
@@ -125,6 +137,8 @@ information for you and the agents: it sets no order between tasks.
 
 Moves between statuses:
 
+- `inbox -> new`, `inbox -> cancelled`: you accept or cancel a finding.
+  Only you decide.
 - `new -> planning`: you ask an agent to plan the task.
 - `planning -> approved`: you approve the task. Only you can.
 - `planning -> new`: you put the task aside. Only you decide. The agent
@@ -220,13 +234,14 @@ plankit init
 It creates the project's folder in the store, and the store itself when
 it is missing. It writes nothing into the project.
 
-Agents use seven more commands:
+Agents use eight more commands:
 
 ```
 plankit path
 plankit new fix-login-bug
 plankit move 18 doing
 plankit commit 18 -m "add steps"
+plankit delete 42
 plankit tags
 plankit config
 plankit skill show
@@ -238,7 +253,8 @@ prints the file of task 18.
 `plankit new` creates a task file in `new/` under the next free number
 and prints its path. The file holds only the header with today's date,
 and the agent writes the rest. Two sessions that run it at the same
-moment get different numbers.
+moment get different numbers. With `--inbox`, it creates a finding in
+`inbox/`.
 
 `plankit move` moves a task to another status and prints its new path.
 It refuses a move that is not in the list of [moves](#tasks), and names
@@ -248,7 +264,12 @@ that stays a rule for the agent.
 `plankit commit` commits the changes in the tasks it names to the
 store's history, with the message.
 
-These four stop when the project's folder is missing, so a renamed
+`plankit delete` deletes a finding from `inbox/` and commits the
+deletion at once. It refuses a task in any other status. It first
+commits the finding's text, so the store's history keeps it, and a
+deletion by mistake can be undone with Git.
+
+These five stop when the project's folder is missing, so a renamed
 project cannot quietly get an empty set of tasks.
 
 `plankit tags` prints the list of [tags](#tasks), each with its
@@ -257,8 +278,9 @@ description. `plankit config` prints the [settings](#settings).
 prints the rules of a review, which the skill keeps apart.
 
 An agent commits a task's text only on your word: "commit", a word that
-settles the task, which is "approve", "done", "cancel", or "put it
-aside", or a request for a review of a task in `planning/`. The commit
+settles the task, which is "approve", "done", "cancel", "put it aside",
+or "to new" and "delete" for a finding, or a request for a review of a
+task in `planning/`. The commit
 before that review makes the diff after it show only what the review
 changed. A review of the work commits nothing. So a new or changed task
 stays an uncommitted change in the store, where you find, read, and
@@ -267,9 +289,10 @@ one key of the [TUI](#tui).
 
 `plankit move` makes the commit for a word that settles the task: a move
 to `approved`, `done`, or `cancelled` is committed at once, with the
-task's uncommitted text. So is the move from `planning` to `new`:
-the commit keeps the full text in the history, and the agent cuts the
-task after it, so you see the cut as a diff. Any other move is committed
+task's uncommitted text. So is the move from `inbox` to `new`, which
+accepts a finding. So is the move from `planning` to `new`: the commit
+keeps the full text in the history, and the agent cuts the task after
+it, so you see the cut as a diff. Any other move is committed
 only when the task has no uncommitted change. That commit holds the move
 and none of the task's text, except the `closed` line that a return
 removes. After it your editor shows the task's later edits as a diff,
@@ -297,8 +320,8 @@ plankit
 ```
 
 The left side lists the tasks of the current project by status: `doing`,
-`approved`, `planning`, `new`, then `done` and `cancelled`, which are
-folded until you open them. Inside a status, the task with the latest
+`approved`, `planning`, `new`, the findings of `inbox`, then `done` and
+`cancelled`, which are folded until you open them. Inside a status, the task with the latest
 change comes first: an edit of its text, also one that is not committed,
 or a move to this status. A commit is no change. The order uses the time
 the file was last saved, so after the store is restored with

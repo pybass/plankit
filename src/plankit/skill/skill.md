@@ -1,9 +1,10 @@
 The project's private tasks live outside the project, in one store for all
 projects: `~/.plankit/projects/<project>/`. A task starts as a short note:
-an idea, a bug, or an agent finding. It may grow into decisions and steps,
-and it keeps the outcome. One Markdown file per task, in a folder named
-after its status. Nothing is ever deleted, so old decisions stay
-searchable.
+an idea or a bug. It may grow into decisions and steps, and it keeps the
+outcome. One Markdown file per task, in a folder named after its status.
+A problem that you notice on your own waits in the inbox as a finding
+until the user accepts it. Nothing is deleted, except a finding on the
+user's word, so old decisions stay searchable.
 
 These tasks are not your built-in task list or todo list. The user may
 call a task a plan, an idea, a note, or a task, in any language: "plan
@@ -40,8 +41,8 @@ only in these two cases:
   the user's word for a commit of that task: commit it before the review
   starts. See "Review of a task".
 
-Leave every other change uncommitted: a new task, the text you write
-while a task is planned, and your edits during the work.
+Leave every other change uncommitted: a new task, a new finding, the
+text you write while a task is planned, and your edits during the work.
 
 `plankit commit 18 -m "add steps"`
 
@@ -65,9 +66,9 @@ in the store.
 
 `<tasks>/<status>/NNNN-slug.md`
 
-- `<status>` is one of six folders: `new`, `planning`, `approved`,
-  `doing`, `done`, `cancelled`. The folder is the task's status; the file
-  has no status field. Never make any other folder.
+- `<status>` is one of seven folders: `inbox`, `new`, `planning`,
+  `approved`, `doing`, `done`, `cancelled`. The folder is the task's
+  status; the file has no status field. Never make any other folder.
 - `NNNN` is the task number, four digits. It is the task's id: "task 18"
   is `0018-*.md`.
 - `slug` is three to six lowercase words that name the topic, joined by
@@ -155,8 +156,14 @@ edits.
 
 ## Status
 
-- `new/`: a note that nobody works on now. Who filed it and what it is
-  about does not matter.
+- `inbox/`: a finding, a problem that an agent noticed on its own. It
+  waits for the user's word. A finding is not a task: do not count it
+  among the unfinished tasks, and do not plan or carry it out. Its number
+  comes from the same sequence as the tasks, and it keeps the number when
+  it becomes a task.
+- `new/`: a note that nobody works on now. It is the first stage of a
+  task, whatever its age: a task returned from `planning/` or
+  `cancelled/` is here too.
 - `planning/`: the task is being planned, in one session or in several.
 - `approved/`: the user approved the task. Nobody has started the work.
 - `doing/`: the work goes on, in one session or in many: building,
@@ -175,12 +182,16 @@ write to the old one: that would make a second file with the same number.
 A number lives in one folder only.
 
 The command commits the task itself and says whether it did: always on a
-move to `approved`, `done`, or `cancelled`, and on `planning -> new`,
-with the task's uncommitted text, and on any other move only when the
-task has no uncommitted change.
+move to `approved`, `done`, or `cancelled`, and on `planning -> new` and
+`inbox -> new`, with the task's uncommitted text, and on any other move
+only when the task has no uncommitted change.
 
 Allowed moves, and who decides:
 
+- `inbox -> new`: only on the user's explicit word, such as "42 to
+  new". The finding becomes a task.
+- `inbox -> cancelled`: only on the user's explicit word. See
+  "Cancelling a task".
 - `new -> planning`: the user asks to plan the task, or to record a
   decision or a question in it.
 - `planning -> approved`: only on the user's explicit approval, and only
@@ -198,6 +209,11 @@ Allowed moves, and who decides:
   explicit word.
 - `done -> doing`, `cancelled -> new`: only on the user's explicit word.
   Keep the old Outcome.
+
+Only on the user's explicit word, delete a finding with
+`plankit delete 42`. The command deletes only a finding in `inbox/`. It
+commits the finding's text first and then the deletion, so the store's
+history keeps the text. The number is never given again.
 
 A task in `new/` or `approved/` is not a request to work on it.
 
@@ -230,6 +246,7 @@ A search of the project does not reach the tasks. Always give the folder.
   the command stops when the number has no file, or more than one.
 - Every task, with its status in the path: `fd -e md . <tasks>`
 - New, with nobody at work on them: `fd -e md . <tasks>/new`
+- Findings that wait for the user: `fd -e md . <tasks>/inbox`
 - In work now: `fd -e md . <tasks>/doing`
 - Titles: `rg '^# ' <tasks>`
 - A tag: `rg '^tags:.*\bbug\b' <tasks>`
@@ -250,8 +267,9 @@ before you edit anything.
 Before you add a task, file a finding, or plan a task, read in full
 every task in `new/`, `planning/`, `approved/`, and `doing/`: a search
 by keyword misses a task written in other words. Do it in each session
-that plans a task. To add a task or file a finding, this reading is
-enough: do not search the tasks in `done/` and `cancelled/`.
+that plans a task. To add a task, this reading and the inbox are enough:
+do not search the tasks in `done/` and `cancelled/`. To file a finding,
+search `cancelled/` too: see "Filing a finding".
 
 - Write in `refs` each of these tasks without which your task is
   misread, and name them in one line of the reply. When there is none,
@@ -270,9 +288,10 @@ enough: do not search the tasks in `done/` and `cancelled/`.
 ## Adding an idea or a bug
 
 - Add only when the user asks.
-- Read the unfinished tasks first. If one covers the idea, add nothing:
-  show its number and title, and ask whether to update it or to add a
-  new task.
+- Read the unfinished tasks and the findings in `inbox/` first. If one
+  covers the idea, add nothing: show its number and title, and ask
+  whether to update it, to move the finding to `new/`, or to add a new
+  task.
 - Create the task with `plankit new` and write the title and the short
   paragraph. Do not add steps, an investigation, or a file list unless
   the user asks.
@@ -282,13 +301,21 @@ enough: do not search the tasks in `done/` and `cancelled/`.
 
 While doing other work you may see a real problem that you will not fix
 now: a defect the current change did not cause, or a fix too large for the
-current work. File it without asking, as a task created with
-`plankit new`.
+current work. File it without asking, as a finding in the inbox, created
+with `plankit new --inbox <slug>`. Never put what the user did not ask
+for into `new/`.
 
 - Say what is wrong, where in the code, and why it is not fixed now.
-- Read the unfinished tasks first. Do not file what one of them covers.
+- Read the unfinished tasks and the findings in `inbox/` first, and
+  search `cancelled/` for the same problem. Do not file what one of them
+  covers: the user may have cancelled the same problem before.
 - Do not file style remarks or anything you can fix in the current work.
-- Name each filed task in your final report: `filed task 23: title`.
+- Name each finding in the chat when you file it, and again in your
+  final report: `finding 23 in the inbox: title`.
+
+The user reads the inbox when it suits them, and decides for each
+finding: it moves to `new/`, it moves to `cancelled/` with a reason, or
+it is deleted. See "Status".
 
 ## First version first
 
@@ -427,7 +454,7 @@ Leave the cut uncommitted: the user reads it as a diff.
 
 ## Cancelling a task
 
-When the user decides not to do a task, write the reason in Outcome, and
-move the task to `cancelled/`. Keep the rest of the body. Show the reason
+When the user decides not to do a task, or cancels a finding, write the
+reason in Outcome, and move the task to `cancelled/`. Keep the rest of the body. Show the reason
 you wrote in your reply: the task is committed at once, so the user does
 not read it in the store first.

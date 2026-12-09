@@ -26,6 +26,7 @@ from plankit.core.models import (
 
 # The statuses a task may move to from each status. Keyed by `str`: the current status is read from a folder's name.
 ALLOWED_MOVES: dict[str, tuple[Status, ...]] = {
+    "inbox": ("new", "cancelled"),
     "new": ("planning", "doing", "cancelled"),
     "planning": ("approved", "new", "cancelled"),
     "approved": ("doing", "planning", "cancelled"),
@@ -133,7 +134,8 @@ class Core:
         changed = {int(match[1]) for entry in entries.split("\0") if (match := re.search(r"/(\d+)-[^/]*\.md$", entry))}
         tasks = []
         # What is in work comes first, then the statuses from the nearest to the work to the farthest; closed tasks come last.
-        statuses: tuple[Status, ...] = ("doing", "approved", "planning", "new", "done", "cancelled")
+        # The findings of the inbox are not tasks yet, so they come after `new`.
+        statuses: tuple[Status, ...] = ("doing", "approved", "planning", "new", "inbox", "done", "cancelled")
         for status in statuses:
             tasks_of_status = []
             for task_file in (tasks_dir / status).glob("*.md"):
@@ -224,6 +226,15 @@ class Core:
             if not any(tasks_dir.glob(pattern)):
                 raise PlankitError(f"Task {number} is not in {tasks_dir}.")
             pathspecs.append(f":(glob){pattern}")
+        return self._commit(project_name, numbers, pathspecs, message)
+
+    def _commit(self, project_name: str, numbers: Sequence[int], pathspecs: Sequence[str], message: str) -> CommitReport | None:
+        """Commit the changes at *pathspecs* in the project's folder, and push them; see `commit_tasks`.
+
+        Each pathspec is relative to the project's folder and must match a file on disk or in the index: Git refuses
+        one that matches nothing.
+        """
+        tasks_dir = self.tasks_dir(project_name)
         # Git resolves a pathspec from its working folder, so the project's name, which may hold glob characters,
         # stays out of the pattern.
         _git("add", "--all", "--", *pathspecs, cwd=tasks_dir)
@@ -246,8 +257,8 @@ class Core:
 
         A move to `done` or `cancelled` writes `closed` with today's date as the last line of the task's header, and a
         move out of them removes that line. The moved file gets the time of the move, so `list_tasks` lists the task
-        first in its new status. A move to `approved`, `done`, or `cancelled`, and the move from `planning`
-        to `new`, is the user's word, so it is always committed, with the task's uncommitted text. The agent cuts the
+        first in its new status. A move to `approved`, `done`, or `cancelled`, and a move to `new` from `planning` or
+        `inbox`, is the user's word, so it is always committed, with the task's uncommitted text. The agent cuts the
         task only after the move from `planning` to `new`, so the commit of that move keeps the full text in the store's
         history. Any other move is committed only when the task had no uncommitted change; a task that had one is moved
         and left uncommitted, for the user to read. `commit_tasks` makes and pushes the commit, with the status change as the
@@ -302,7 +313,7 @@ class Core:
                 moved_file.touch()
             if new_text is not None:
                 _replace_text(moved_file, new_text)
-            if had_changes and status not in {"approved", "done", "cancelled"} and (current, status) != ("planning", "new"):
+            if had_changes and status not in {"approved", "done", "cancelled"} and current not in {"planning", "inbox"}:
                 return MoveReport(task_file=moved_file, commit=None, changes_wait=True)
             commit = self.commit_tasks(project_name, [number], f"{current} -> {status}")
         except PlankitError:
@@ -328,25 +339,33 @@ class Core:
                     (tasks_dir / name).rmdir()
         return MoveReport(task_file=moved_file, commit=commit, changes_wait=False)
 
-    def create_task(self, project_name: str, slug: str) -> Path:
-        """Create a task file in the project's `new/` folder under the next free number and return its path.
+    def create_task(self, project_name: str, slug: str, *, inbox: bool = False) -> Path:
+        """Create a task file in the project's `new/` folder, or a finding in `inbox/`, under the next free number.
 
-        The number is the highest task number in all status folders plus one; calls that run at the same moment get
-        different numbers. The file holds only the header with today's date. Nothing is committed. Raises PlankitError
-        when *slug* is not lowercase words or digits joined by hyphens, or when the folder with the project's tasks is
-        missing.
+        Returns the path of the file. The number is the highest task number in all status folders and in the store's
+        history of deleted files, plus one, so the number of a deleted finding is not given again; calls that run at
+        the same moment get different numbers. The file holds only the header with today's date. Nothing is committed.
+        Raises PlankitError when *slug* is not lowercase words or digits joined by hyphens, when Git cannot read the
+        store, or when the folder with the project's tasks is missing.
         """
         tasks_dir = self.tasks_dir(project_name)
         if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", slug):
             raise PlankitError(f"The slug must be lowercase words joined by hyphens, such as `fix-login-bug`, not `{slug}`.")
         # A reservation is a file named by the number alone, so one call at a time holds a number, whatever the slugs.
         # It is kept inside `.git`, where the store's Git status does not show it.
-        reservations_dir = self.store_dir / ".git" / "plankit-numbers" / project_name
+        reservations_dir = self._reservations_dir(project_name)
         reservations_dir.mkdir(parents=True, exist_ok=True)
         while True:
             taken = [int(match[1]) for path in tasks_dir.glob("*/*.md") if (match := re.match(r"(\d+)-", path.name))]
             # A reservation that a killed call left behind counts as taken: its number is skipped and blocks nothing.
             taken += [int(path.name) for path in reservations_dir.iterdir()]
+            # Read after the reservations: `delete_finding` holds one from before the file goes until after the commit,
+            # so a deleted number is in the folders, in the reservations, or in the history. `git log` fails while
+            # `HEAD` has no commit; with `--ignore-missing`, `rev-list` prints nothing for it instead.
+            if _git("rev-list", "--max-count=1", "--ignore-missing", "HEAD", cwd=tasks_dir):
+                # `-z` gives each path without quotes, also one with letters outside ASCII.
+                history = _git("log", "--format=", "--name-only", "-z", "--diff-filter=D", "--", ".", cwd=tasks_dir)
+                taken += [int(match[1]) for path in history.split("\0") if (match := re.search(r"/(\d+)-[^/]*\.md$", path))]
             number = max(taken, default=0) + 1
             reservation = reservations_dir / str(number)
             try:
@@ -357,12 +376,64 @@ class Core:
                 # Another call may have created this task and dropped its reservation after the numbers were read.
                 if any(tasks_dir.glob(f"*/{number:04d}-*.md")):
                     continue
-                task_file = tasks_dir / "new" / f"{number:04d}-{slug}.md"
+                task_file = tasks_dir / ("inbox" if inbox else "new") / f"{number:04d}-{slug}.md"
                 task_file.parent.mkdir(exist_ok=True)
                 task_file.write_text(f"---\ncreated: {date.today().isoformat()}\n---\n")  # noqa: DTZ011  # the user's local day is the date they expect in the task
                 return task_file
             finally:
                 reservation.unlink()
+
+    def delete_finding(self, project_name: str, number: int) -> CommitReport | None:
+        """Delete the numbered finding of the project's inbox, and commit the deletion.
+
+        The finding's uncommitted text is committed first, so the store's history keeps the text. Then the deletion is
+        committed. Both commits are pushed as `commit_tasks` does it. When the commit of the deletion fails, the finding
+        is put back; the commit of the text stays. The `inbox` folder is removed when it is left empty. Raises
+        PlankitError when the finding does not exist, when the number is a task outside the inbox, when the file cannot
+        be read or deleted, when a commit fails, or when the folder with the project's tasks is missing.
+        """
+        tasks_dir = self.tasks_dir(project_name)
+        finding_file = self.task_file(project_name, number)
+        if finding_file.parent.name != "inbox":
+            raise PlankitError(
+                f"Task {number} is in `{finding_file.parent.name}`, not in `inbox`: only a finding can be deleted. "
+                "A task can be cancelled."
+            )
+        try:
+            finding_text = finding_file.read_bytes()
+        except OSError as e:
+            raise PlankitError(f"{finding_file}: {e}") from e
+        pattern = f":(glob)*/{number:04d}-*.md"
+        try:
+            # The finding's text as it is now goes into the history first, so a deletion by mistake can be undone. The
+            # report of this commit is dropped: a push that failed here is made by the push of the deletion.
+            self._commit(project_name, [number], [pattern], "saved before deletion")
+        except PlankitError:
+            _git("reset", "--quiet", "--", pattern, cwd=tasks_dir)
+            raise
+        # While the file is gone and its deletion is not committed yet, only this reservation tells `create_task` that
+        # the number is taken. Without it, another session could take the number, and the commit below would hold its task.
+        reservations_dir = self._reservations_dir(project_name)
+        reservations_dir.mkdir(parents=True, exist_ok=True)
+        reservation = reservations_dir / str(number)
+        reservation.touch()
+        try:
+            try:
+                finding_file.unlink()
+            except OSError as e:
+                raise PlankitError(f"{finding_file}: {e}") from e
+            try:
+                return self._commit(project_name, [number], [pattern], "inbox -> deleted")
+            except PlankitError:
+                finding_file.parent.mkdir(exist_ok=True)
+                finding_file.write_bytes(finding_text)
+                _git("reset", "--quiet", "--", pattern, cwd=tasks_dir)
+                raise
+        finally:
+            reservation.unlink(missing_ok=True)
+            # `rmdir` refuses a folder that holds any file; the deletion does not depend on the removal.
+            with contextlib.suppress(OSError):
+                finding_file.parent.rmdir()
 
     def tags(self) -> dict[str, str]:
         """Return the tags an agent may put on a task, each with the description that tells when it fits.
@@ -462,6 +533,10 @@ class Core:
         # The emptied record stays, so that no later task of the session gives a second title.
         record.write_text("")
         return f"{number_text}: {heading}"
+
+    def _reservations_dir(self, project_name: str) -> Path:
+        """Return the folder where `create_task` and `delete_finding` hold the numbers of the project they work on."""
+        return self.store_dir / ".git" / "plankit-numbers" / project_name
 
     def _session_record(self, session_id: str) -> Path:
         """Return the file that holds the task of an agent session; raises PlankitError when *session_id* cannot be a file name.

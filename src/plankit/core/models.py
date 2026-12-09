@@ -8,7 +8,8 @@ from typing import Literal
 
 from plankit.core.errors import PlankitError
 
-type Status = Literal["new", "planning", "approved", "doing", "done", "cancelled"]  # a task's status: the name of its folder
+# A task's status: the name of its folder. `inbox` holds an agent's findings, which wait for the user's word.
+type Status = Literal["inbox", "new", "planning", "approved", "doing", "done", "cancelled"]
 type SkillPart = Literal["review"]  # a part of the skill kept apart from its main text: an agent reads it only when it needs it
 
 

@@ -10,7 +10,7 @@ def run(task: int, status: Status, *, core: params.InjectedCore) -> None:
 
     A move that is not allowed is refused, and the error names the allowed ones. A move to `done` or `cancelled`
     writes `closed` with today's date into the task's header, and a move back removes it. A move to `approved`,
-    `done`, or `cancelled`, and a move from `planning` to `new`, is committed at once, with the task's uncommitted
+    `done`, or `cancelled`, and a move to `new` from `planning` or `inbox`, is committed at once, with the task's uncommitted
     text. Any other move is committed only when the task has no uncommitted change. A commit is pushed like one of
     `plankit commit`. Each status folder that is empty after the move is removed.
 
