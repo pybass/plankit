@@ -151,7 +151,8 @@ Moves between statuses:
 - `inbox -> new`, `inbox -> cancelled`: you accept or cancel a finding.
   Only you decide.
 - `new -> planning`: you ask an agent to plan the task.
-- `planning -> approved`: you approve the task. Only you can.
+- `planning -> approved`: you approve the task. Only you can. A task
+  with open questions cannot be approved: answer them first.
 - `planning -> new`: you put the task aside. Only you decide. The agent
   cuts it back to a note: the idea, the thoughts you ask it to keep, and
   the checked facts that the idea still needs.
@@ -275,8 +276,9 @@ moment get different numbers. With `--inbox`, it creates a finding in
 
 `plankit move` moves a task to another status and prints its new path.
 It refuses a move that is not in the list of [moves](#tasks), and names
-the allowed ones. It cannot check that you gave your word for a move:
-that stays a rule for the agent.
+the allowed ones. It also refuses to approve a task while its
+`## Open questions` section has any text. It cannot check that you gave
+your word for a move: that stays a rule for the agent.
 
 `plankit commit` commits the changes in the tasks it names to the
 store's history, with the message.
@@ -346,13 +348,15 @@ or a move to this status. A commit is no change. The order uses the time
 the file was last saved, so after the store is restored with
 `git clone` it says little until the tasks change again. A `●` marks a
 task with uncommitted changes. The right side shows the selected task. The TUI
-changes the store in one way only: `C` commits a task.
+changes the store in two ways: `C` commits a task, and `m` moves it to
+another status or deletes a finding.
 
 | Key     | What it does                                                  |
 | ------- | ------------------------------------------------------------- |
 | `↑` `↓` | Move between the tasks and the statuses.                      |
 | `Enter` | On a status: open or fold it. On a task: go to its text.      |
 | `Esc`   | Go back from the text to the list.                            |
+| `m`     | Open the menu of moves of the task under the cursor.          |
 | `C`     | Commit the uncommitted changes of the task under the cursor.  |
 | `d`     | Switch between the text of a task and its diff.               |
 | `[` `]` | In the diff: scroll to the previous or the next change.       |
@@ -381,6 +385,31 @@ later, and the TUI takes keys meanwhile. The `●` of the task then leaves
 the list. The task is committed as it is on disk, which may be newer
 than the text on the screen. On a task without uncommitted changes the
 line of keys has no `C`, and the key does nothing.
+
+`m` opens a menu with the moves of the task under the cursor. It offers
+only the moves that are your word and need no edit of the task after
+them:
+
+| Status     | Moves in the menu                             |
+| ---------- | --------------------------------------------- |
+| `inbox`    | `n` to new: accept the finding; `d` delete it |
+| `new`      | `p` to paused                                 |
+| `planning` | `a` to approved; `p` to paused                |
+| `doing`    | `d` to done                                   |
+| `paused`   | `p` to planning                               |
+
+A task in `approved/`, `done/`, or `cancelled/` has no move in the menu,
+and the line of keys has no `m` on it. To cancel a task, or to start
+work on it, ask an agent: it writes the reason or does the work. Pick a
+move with its letter, or with the arrows and `Enter`; `Esc` closes the
+menu. The pick is the confirmation: the move is made at once, as
+`plankit move` makes it, and the cursor follows the task to its new
+status. So a paused task with uncommitted text moves to `planning`
+without a commit, and waits for `C`. Every other move of the menu is
+committed and pushed. A pause first asks for the reason
+in one line. It may stay empty. A reason goes into the `paused` field of
+the task. When a move is refused, for example the approval of a task
+with open questions, the TUI shows the message.
 
 To open the TUI with the cursor on one task, give its number:
 
@@ -474,8 +503,9 @@ git -C ~/.plankit remote add origin git@github.com:<you>/plankit-store.git
 git -C ~/.plankit push -u origin HEAD
 ```
 
-From then on, `plankit commit`, `plankit move`, and the `C` key of the
-[TUI](#tui) push after each commit they make. When the push fails, for
+From then on, `plankit commit`, `plankit move`, `plankit delete`, and
+the `C` and `m` keys of the [TUI](#tui) push after each commit they
+make. When the push fails, for
 example with no network, the commit stays, you get a warning, and the
 next commit of any of them pushes it too.
 

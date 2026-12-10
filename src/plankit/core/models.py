@@ -106,6 +106,20 @@ class Task:
         """Return the first heading in the text of a task file, or an empty string when the text has none."""
         return next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), "")
 
+    @staticmethod
+    def has_open_questions(text: str) -> bool:
+        """Return whether the text of a task file has an `## Open questions` section with any text in it.
+
+        The section ends at the next heading of level one or two.
+        """
+        in_section = False
+        for line in text.splitlines():
+            if line.startswith(("# ", "## ")):
+                in_section = line.strip() == "## Open questions"
+            elif in_section and line.strip():
+                return True
+        return False
+
 
 @dataclass(frozen=True, slots=True)
 class DiffLine:

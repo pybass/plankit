@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import unicodedata
 from collections.abc import Sequence
 from datetime import date
 from importlib import resources
@@ -257,9 +258,12 @@ class Core:
                 push_error = str(e)
         return CommitReport(summary=summary, push_error=push_error)
 
-    def move_task(self, project_name: str, number: int, status: Status) -> MoveReport:  # noqa: PLR0915  # one move and its rollback share the old path, text, and time
+    def move_task(self, project_name: str, number: int, status: Status, *, reason: str | None = None) -> MoveReport:  # noqa: PLR0915  # one move and its rollback share the old path, text, and time
         """Move the numbered task of the project to the folder of *status*, and commit it when the rules of a commit say so.
 
+        A move from `planning` to `approved` is refused while the task has open questions. A move to `paused` with a
+        *reason* writes it as the `paused` line, the last line of the task's header, in place of an older one; a
+        reason that is empty after its spaces are stripped is no reason.
         A move to `done` or `cancelled` writes `closed` with today's date as the last line of the task's header, and a
         move out of them removes that line. A move out of `paused` removes the `paused` line, the reason of the pause.
         The moved file gets the time of the move, so `list_tasks` lists the task first in its new status. A move to
@@ -272,9 +276,10 @@ class Core:
         text and time. After the move, also when the task was put back, every status folder of the project that is empty is
         removed, so a folder is gone when its last task leaves it; a folder that holds any file, or that cannot be
         removed, stays. A move that is refused removes nothing. Raises PlankitError when the task does not exist, when
-        its number has more than one file, when the move is not in `ALLOWED_MOVES`, when the task's text cannot be read
-        or written for `closed` or `paused`, when a task without a header moves to `done` or `cancelled`, when the commit
-        fails, or when the folder with the project's tasks is missing.
+        its number has more than one file, when the move is not in `ALLOWED_MOVES`, when a reason is given for a move to
+        another status than `paused` or is more than one line, when the task's file cannot be moved, read, or written, when a
+        task without a header moves to `done` or `cancelled` or is paused with a reason, when the commit fails, or when
+        the folder with the project's tasks is missing.
         """
         tasks_dir = self.tasks_dir(project_name)
         pattern = f"*/{number:04d}-*.md"
@@ -287,22 +292,40 @@ class Core:
                 f"Task {number} is in `{current}` and cannot move to `{status}`. "
                 f"From `{current}` a task moves to: {', '.join(ALLOWED_MOVES[current])}."
             )
+        if reason is not None:
+            if status != "paused":
+                raise PlankitError(f"Only a move to `paused` takes a reason, not a move to `{status}`.")
+            # Cc holds the control characters and most line breaks, Zl and Zp the other two that Python splits lines at.
+            if any(unicodedata.category(char) in {"Cc", "Zl", "Zp"} for char in reason):
+                raise PlankitError("The reason of a pause must be one line of text.")
+            reason = reason.strip() or None
         closes = status in {"done", "cancelled"}
+        approves = current == "planning" and status == "approved"
+        edits_header = closes or reason is not None or current in {"done", "cancelled", "paused"}
         old_text = new_text = None
-        if closes or current in {"done", "cancelled", "paused"}:
+        if edits_header or approves:
             try:
                 text = task_file.read_text()
             except (OSError, UnicodeDecodeError) as e:
                 raise PlankitError(f"{task_file}: {e}") from e
+            if approves and Task.has_open_questions(text):
+                raise PlankitError(
+                    f"Task {number} has open questions, so it cannot be approved. "
+                    "Answer them, and remove them from the `## Open questions` section."
+                )
             # Only the header is changed: the body of a task may hold lines that look like a header.
-            if (end := TaskContent.header_end(text)) is not None:
-                removed = ("closed:", "paused:") if current == "paused" else ("closed:",)
+            end = TaskContent.header_end(text)
+            if edits_header and end is not None:
+                removed = ("closed:", "paused:") if current == "paused" or reason is not None else ("closed:",)
                 lines = [line for line in text[4:end].splitlines() if not line.startswith(removed)]
                 if closes:
                     lines.append(f"closed: {date.today().isoformat()}")  # noqa: DTZ011  # the user's local day is the date they expect in the task
+                if reason is not None:
+                    lines.append(f"paused: {reason}")
                 old_text, new_text = text, "---\n" + "".join(f"{line}\n" for line in lines) + text[end + 1 :]
-            elif closes:
-                raise PlankitError(f"{task_file} has no header for `closed`. Start it with `---`, a `created:` line, and `---`.")
+            elif closes or reason is not None:
+                field = "closed" if closes else "paused"
+                raise PlankitError(f"{task_file} has no header for `{field}`. Start it with `---`, a `created:` line, and `---`.")
         old_times = None  # only the order of `list_tasks` needs the time, so a file whose time cannot be read still moves
         with contextlib.suppress(OSError):
             old_times = task_file.stat()
@@ -336,6 +359,8 @@ class Core:
                     os.utime(task_file, ns=(old_times.st_atime_ns, old_times.st_mtime_ns))
             _git("reset", "--quiet", "--", f":(glob){pattern}", cwd=tasks_dir)
             raise
+        except OSError as e:  # the folder or the rename failed, so the task has not moved
+            raise PlankitError(f"{task_file}: {e}") from e
         finally:
             # Also after a move that failed: it may have created the folder of *status* and left it empty.
             for name in ALLOWED_MOVES:
@@ -397,7 +422,8 @@ class Core:
         committed. Both commits are pushed as `commit_tasks` does it. When the commit of the deletion fails, the finding
         is put back; the commit of the text stays. The `inbox` folder is removed when it is left empty. Raises
         PlankitError when the finding does not exist, when the number is a task outside the inbox, when the file cannot
-        be read or deleted, when a commit fails, or when the folder with the project's tasks is missing.
+        be read or deleted, when its number cannot be reserved, when a commit fails, or when the folder with the
+        project's tasks is missing.
         """
         tasks_dir = self.tasks_dir(project_name)
         finding_file = self.task_file(project_name, number)
@@ -421,9 +447,12 @@ class Core:
         # While the file is gone and its deletion is not committed yet, only this reservation tells `create_task` that
         # the number is taken. Without it, another session could take the number, and the commit below would hold its task.
         reservations_dir = self._reservations_dir(project_name)
-        reservations_dir.mkdir(parents=True, exist_ok=True)
         reservation = reservations_dir / str(number)
-        reservation.touch()
+        try:
+            reservations_dir.mkdir(parents=True, exist_ok=True)
+            reservation.touch()
+        except OSError as e:
+            raise PlankitError(f"{reservation}: {e}") from e
         try:
             try:
                 finding_file.unlink()

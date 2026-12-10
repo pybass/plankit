@@ -1,5 +1,7 @@
-"""TUI client: a terminal screen that shows the tasks of the store's projects and commits their changes."""
+"""TUI client: a terminal screen that shows the tasks of the store's projects, commits their changes, and moves them."""
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from itertools import groupby
 from pathlib import Path
 from threading import Lock
@@ -8,18 +10,137 @@ from typing import ClassVar
 from rich.style import Style
 from rich.table import Table
 from rich.text import Text
+from textual import events
 from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.content import Content
+from textual.notifications import SeverityLevel
 from textual.screen import ModalScreen
-from textual.widgets import Footer, Markdown, OptionList, Static, Tree
+from textual.widgets import Footer, Input, Markdown, OptionList, Static, Tree
 from textual.widgets.tree import TreeNode
 from textual.worker import Worker, WorkerState
 
 from plankit.core.core import Core
 from plankit.core.errors import PlankitError
-from plankit.core.models import CommitReport, Task
+from plankit.core.models import CommitReport, Status, Task
+
+type Notice = tuple[str, SeverityLevel]  # a message for the screen, with its severity
+
+
+@dataclass(frozen=True, slots=True)
+class MenuMove:
+    """One item of the menu of moves: the letter that picks it, its text, and the status it moves the task to."""
+
+    key: str
+    label: str
+    status: Status | None  # None = delete the finding
+
+
+# The moves that the menu offers from each status: only the moves that are the user's word and need no edit of the
+# task's text after them. Inside one status each letter picks one item.
+MENU_MOVES: dict[str, tuple[MenuMove, ...]] = {
+    "inbox": (MenuMove("n", "to new: accept the finding", "new"), MenuMove("d", "delete the finding", None)),
+    "new": (MenuMove("p", "to paused", "paused"),),
+    "planning": (MenuMove("a", "to approved", "approved"), MenuMove("p", "to paused", "paused")),
+    "doing": (MenuMove("d", "to done", "done"),),
+    "paused": (MenuMove("p", "to planning", "planning"),),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class StoreJob:
+    """A change of the store that runs in a thread of the TUI: a commit, a move, or the deletion of a finding."""
+
+    project_name: str
+    number: int
+    follow: bool  # after the change, the cursor goes to the task, and its status opens when it is folded
+
+
+class MoveMenu(ModalScreen[MenuMove | None]):
+    """A dialog with the moves of one task; gives the picked move, or None when Escape closes it.
+
+    A letter picks its move at once, also on the Russian layout. The arrows and Enter pick one too.
+    """
+
+    BINDINGS: ClassVar[list[BindingType]] = [("escape", "cancel", "Cancel")]
+
+    DEFAULT_CSS = """
+    MoveMenu {
+        align: center middle;
+    }
+    MoveMenu OptionList, MoveMenu OptionList:focus {
+        width: 40;
+        border: round $primary;
+    }
+    """
+
+    # The letters of the menu on the Russian layout: the terminal sends the letter on the same key.
+    RUSSIAN_LETTERS: ClassVar[dict[int, int]] = str.maketrans("тфвз", "nadp")
+
+    def __init__(self, number: int, moves: tuple[MenuMove, ...]) -> None:
+        super().__init__()
+        self._number = number
+        self._moves = moves
+
+    def compose(self) -> ComposeResult:
+        """Render the moves, each with its letter."""
+        option_list = OptionList(*(f"{move.key}  {move.label}" for move in self._moves), markup=False)
+        option_list.border_title = f"Move task {self._number}"
+        yield option_list
+
+    def on_mount(self) -> None:
+        """Put the cursor on the first move: without a cursor, Enter picks nothing."""
+        self.query_one(OptionList).highlighted = 0
+
+    def on_key(self, event: events.Key) -> None:
+        """A letter of a move picks it."""
+        letter = (event.character or "").translate(self.RUSSIAN_LETTERS)
+        if move := next((move for move in self._moves if move.key == letter), None):
+            event.stop()
+            self.dismiss(move)  # type: ignore[unused-awaitable]  # Textual forbids an await of dismiss in the screen's own handler
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        """Enter or a click picks the move."""
+        self.dismiss(self._moves[event.option_index])  # type: ignore[unused-awaitable]  # Textual forbids an await of dismiss in the screen's own handler
+
+    def action_cancel(self) -> None:
+        """Close the dialog without a move."""
+        self.dismiss(None)  # type: ignore[unused-awaitable]  # Textual forbids an await of dismiss in the screen's own handler
+
+
+class PauseReason(ModalScreen[str | None]):
+    """A dialog that asks why a task is paused; gives the line, which may be empty, or None when Escape closes it."""
+
+    BINDINGS: ClassVar[list[BindingType]] = [("escape", "cancel", "Cancel")]
+
+    DEFAULT_CSS = """
+    PauseReason {
+        align: center middle;
+    }
+    PauseReason Input {
+        width: 70;
+        border: round $primary;
+    }
+    """
+
+    def __init__(self, number: int) -> None:
+        super().__init__()
+        self._number = number
+
+    def compose(self) -> ComposeResult:
+        """Render one line for the reason."""
+        reason = Input(placeholder="Why? It may stay empty. Enter pauses the task.")
+        reason.border_title = f"Pause task {self._number}"
+        yield reason
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        """Enter gives the reason."""
+        self.dismiss(event.value)  # type: ignore[unused-awaitable]  # Textual forbids an await of dismiss in the screen's own handler
+
+    def action_cancel(self) -> None:
+        """Close the dialog, and the task is not paused."""
+        self.dismiss(None)  # type: ignore[unused-awaitable]  # Textual forbids an await of dismiss in the screen's own handler
 
 
 class ProjectPicker(ModalScreen[str | None]):
@@ -95,13 +216,14 @@ class PlankitApp(App[None]):
     the store. With *task*, the cursor starts on the task of that project with this number. Every reading goes to the
     disk, so a change made by another session shows without a restart. The diff view shows the source of the whole
     task file with its uncommitted changes marked. A task with nothing to compare always shows its text. One key
-    commits the uncommitted changes of the task under the cursor: the only change that the TUI makes in the store.
+    commits the uncommitted changes of the task under the cursor, and another opens the menu of its moves.
     """
 
     TITLE = "plankit"  # the title of the terminal window or tab
 
-    # The keys that `check_action` hides come last, and the keys before them then keep their places. `C` stands before
-    # the keys of the diff: a task that has a diff has something to commit too.
+    # The keys that `check_action` hides come last, and the keys before them then keep their places. `m` comes first of
+    # them: most tasks have a move. `C` stands before the keys of the diff: a task that has a diff has something to
+    # commit too.
     # The two keys of the changes share a group, so the line of keys shows them as one entry, `[ ] Change`.
     # Each key has a second one: the letter on the same key of the Russian layout, where the terminal sends that letter.
     # The line of keys shows only the first key of an action.
@@ -109,6 +231,7 @@ class PlankitApp(App[None]):
         ("p,з", "pick_project", "Project"),
         ("r,к", "reload", "Reload"),
         ("q,й", "quit", "Quit"),
+        ("m,ь", "move", "Move"),
         ("C,С", "commit", "Commit"),  # noqa: RUF001  # the second key is the Cyrillic letter on purpose
         ("d,в", "toggle_diff", "Diff"),
         Binding(
@@ -174,9 +297,9 @@ class PlankitApp(App[None]):
         self._diff_view = False  # the user turned the diff view on; it holds from task to task
         self._has_diff = False  # the task in the right pane has something to compare
         self._has_changes = False  # the task in the right pane has uncommitted changes
-        # The commits that run now: the worker of each, with its project and the number of its task.
-        self._commits: dict[Worker[CommitReport | None], tuple[str, int]] = {}
-        self._commit_lock = Lock()  # held by the commit that works in the store; the others of `_commits` wait for it
+        self._status: str | None = None  # the status of the task in the right pane, as its folder was when it was read
+        self._jobs: dict[Worker[Notice], StoreJob] = {}  # the changes of the store that run now, by their workers
+        self._store_lock = Lock()  # held by the job that works in the store; the others of `_jobs` wait for it
         # The task in the right pane, and whether the pane shows its diff; a change of either resets the pane's scroll.
         self._shown: tuple[int | None, bool] = (None, False)
 
@@ -329,9 +452,11 @@ class PlankitApp(App[None]):
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:  # noqa: ARG002  # Textual sets the signature; the answer depends on the action alone
         """Hide and turn off a key where it has nothing to do.
 
-        `C` on a task with nothing to commit, `d` on a task with nothing to compare, and the keys of the changes outside
-        the diff view.
+        `m` on a task without a move in the menu, `C` on a task with nothing to commit, `d` on a task with nothing to
+        compare, and the keys of the changes outside the diff view.
         """
+        if action == "move":
+            return self._status in MENU_MOVES
         if action == "commit":
             return self._has_changes
         if action == "toggle_diff":
@@ -343,50 +468,124 @@ class PlankitApp(App[None]):
     def action_commit(self) -> None:
         """Commit the uncommitted changes of the task under the cursor to the store's history, with the message `saved`.
 
-        The task is committed as it is on disk. The commit also pushes, and a remote may answer late, so it runs in a
-        thread: the TUI takes keys meanwhile, and `on_worker_state_changed` shows the result. While the commit of a task
-        runs, the key does nothing on that task, and the commit of another task waits for its end.
+        The task is committed as it is on disk, in a thread: see `_run_job`.
         """
         node = self.query_one(Tree).cursor_node
-        if self._project_name is None or node is None or not isinstance(node.data, Task):
+        if node is None or not isinstance(node.data, Task):
             return
-        project_name, number = self._project_name, node.data.number
-        if (project_name, number) in self._commits.values():
-            return
-        self.notify(f"Committing task {number}…", markup=False)
+        number = node.data.number
 
-        def commit() -> CommitReport | None:
-            # One commit at a time: two at once may fail on the lock of the store's index, and the remote refuses the
+        def commit(project_name: str) -> Notice:
+            report = self._core.commit_tasks(project_name, [number], "saved")
+            if report is None:  # the task was committed, or its change undone, after the TUI last showed it
+                return f"Task {number} has no changes to commit", "information"
+            return self._commit_notice(f"Task {number} committed", report)
+
+        self._run_job(number, f"Committing task {number}…", f"Task {number} is not committed", commit, follow=False)
+
+    def action_move(self) -> None:
+        """Open the menu of moves for the task under the cursor, and make the move the user picks, with its commit.
+
+        The menu offers the moves from the status the task had when it was shown. A move is refused when another
+        session has moved the task since then: from its new status the move may start an agent's work. A pause first
+        asks for its reason. The move runs in a thread: see `_run_job`.
+        """
+        node = self.query_one(Tree).cursor_node
+        source = self._status
+        if self._project_name is None or node is None or not isinstance(node.data, Task) or source not in MENU_MOVES:
+            return
+        number = node.data.number
+        if self._job_runs(self._project_name, number):
+            return
+
+        def move(target: Status, reason: str | None) -> None:
+            def change(project_name: str) -> Notice:
+                current = self._core.task_file(project_name, number).parent.name
+                if current != source:
+                    raise PlankitError(f"another session moved it to `{current}`. Press r to see it.")
+                report = self._core.move_task(project_name, number, target, reason=reason)
+                if report.changes_wait:
+                    return f"Task {number} moved to {target}, without a commit: its changes wait for C", "information"
+                return self._commit_notice(f"Task {number} moved to {target}", report.commit)
+
+            self._run_job(number, f"Moving task {number} to {target}…", f"Task {number} is not moved", change, follow=True)
+
+        def delete() -> None:
+            def change(project_name: str) -> Notice:
+                return self._commit_notice(f"Finding {number} deleted", self._core.delete_finding(project_name, number))
+
+            self._run_job(number, f"Deleting finding {number}…", f"Finding {number} is not deleted", change, follow=False)
+
+        def on_reason(reason: str | None) -> None:
+            if reason is not None:
+                move("paused", reason)
+
+        def on_pick(picked: MenuMove | None) -> None:
+            if picked is None:
+                return
+            if picked.status is None:
+                delete()
+            elif picked.status == "paused":
+                self.push_screen(PauseReason(number), on_reason)  # type: ignore[unused-awaitable]  # Textual opens the screen without an await; nothing here waits for it
+            else:
+                move(picked.status, None)
+
+        self.push_screen(MoveMenu(number, MENU_MOVES[source]), on_pick)  # type: ignore[unused-awaitable]  # Textual opens the screen without an await; nothing here waits for it
+
+    def _job_runs(self, project_name: str, number: int) -> bool:
+        """Return whether a change of the numbered task of the project runs now."""
+        return any(job.project_name == project_name and job.number == number for job in self._jobs.values())
+
+    def _run_job(self, number: int, running: str, failed: str, change: Callable[[str], Notice], *, follow: bool) -> None:
+        """Run *change* of the numbered task of the project on the screen in a thread; `on_worker_state_changed` shows its notice.
+
+        *change* takes the project's name. A commit also pushes, and a remote may answer late, so the TUI takes keys
+        meanwhile and says *running*. A `PlankitError` of *change* becomes the notice *failed* with the error. While a
+        change of a task runs, a new change of that task is dropped, and a change of another task waits for its end.
+        """
+        project_name = self._project_name
+        if project_name is None or self._job_runs(project_name, number):
+            return
+        self.notify(running, markup=False)
+
+        def run() -> Notice:
+            # One change at a time: two at once may fail on the lock of the store's index, and the remote refuses the
             # push of one of them.
-            with self._commit_lock:
-                return self._core.commit_tasks(project_name, [number], "saved")
+            with self._store_lock:
+                try:
+                    return change(project_name)
+                except PlankitError as e:
+                    return f"{failed}: {e}", "error"
 
-        # `exit_on_error=False`: by default an error raised in a worker closes the TUI, and a commit may fail.
-        self._commits[self.run_worker(commit, thread=True, exit_on_error=False)] = (project_name, number)
+        # `exit_on_error=False`: by default an error raised in a worker closes the TUI.
+        self._jobs[self.run_worker(run, thread=True, exit_on_error=False)] = StoreJob(project_name, number, follow)
+
+    @staticmethod
+    def _commit_notice(done: str, report: CommitReport | None) -> Notice:
+        """Return *done* as the notice of a change that made *report*, or a warning when its push failed: the commit is made."""
+        if report is not None and report.push_error is not None:
+            return f"{done}, but the push failed: {report.push_error}", "warning"
+        return done, "information"
 
     def on_worker_state_changed(self, event: Worker.StateChanged) -> None:
-        """Say how a commit that `action_commit` started has ended, then list the tasks again, so the mark of the task goes.
+        """Show the notice of a change that `_run_job` started, then list the tasks again, so the list shows the change.
 
-        A failed push is a warning, since the commit is made. A commit that failed is an error message. The tasks are
-        listed again only while the project of the commit is still on the screen.
+        The tasks are listed again only while the project of the change is still on the screen. The cursor follows a
+        moved task to its new status only while it is still on that task: a push may end the move seconds later, when
+        the user has gone on to another task.
         """
-        if event.state not in {WorkerState.SUCCESS, WorkerState.ERROR} or event.worker not in self._commits:
+        if event.state not in {WorkerState.SUCCESS, WorkerState.ERROR} or event.worker not in self._jobs:
             return
-        project_name, number = self._commits.pop(event.worker)
-        error = event.worker.error
-        report: CommitReport | None = event.worker.result
-        if isinstance(error, PlankitError):
-            self.notify(f"Task {number} is not committed: {error}", severity="error", markup=False)
-        elif error is not None:
-            raise error
-        elif report is None:  # the task was committed, or its change undone, after the TUI last showed it
-            self.notify(f"Task {number} has no changes to commit", markup=False)
-        elif report.push_error is not None:
-            self.notify(f"Task {number} committed, but the push failed: {report.push_error}", severity="warning", markup=False)
-        else:
-            self.notify(f"Task {number} committed", markup=False)
-        if project_name == self._project_name:
-            self._load(project_name)
+        job = self._jobs.pop(event.worker)
+        if event.worker.error is not None:
+            raise event.worker.error
+        message, severity = event.worker.result  # type: ignore[misc]  # after a success the worker holds the Notice that `run` returned, never None
+        self.notify(message, severity=severity, markup=False)
+        if job.project_name == self._project_name:
+            # The first screen holds the list; a dialog may be open on top of it.
+            node = self.screen_stack[0].query_one(Tree).cursor_node
+            on_task = node is not None and isinstance(node.data, Task) and node.data.number == job.number
+            self._load(job.project_name, job.number if job.follow and on_task else None)
 
     def action_toggle_diff(self) -> None:
         """Switch the right pane between the text of a task and its diff, for the task under the cursor and the tasks after it."""
@@ -419,6 +618,7 @@ class PlankitApp(App[None]):
         """
         title, header, body, diff = None, "", "", None
         self._has_changes = False
+        self._status = None
         if task is not None and self._project_name is not None:
             try:
                 content = self._core.read_task(self._project_name, task.number)
@@ -430,6 +630,7 @@ class PlankitApp(App[None]):
                 body = content.body
                 diff = content.diff
                 self._has_changes = content.changed
+                self._status = content.file.parent.name
         self._has_diff = diff is not None
         shows_diff = self._diff_view and diff is not None
         # The first screen holds the pane. `self.query_one` searches the screen on top, and that is a dialog when a

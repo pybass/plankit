@@ -1,6 +1,6 @@
 [project]
 name = "plankit"
-version = "0.0.5"
+version = "0.0.6"
 description = "A private, local store of tasks for AI-agent-driven development"
 readme = "README.md"
 authors = [{ name = "pybass" }]

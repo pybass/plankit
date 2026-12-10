@@ -8,7 +8,8 @@ from plankit.core.models import Status
 def run(task: int, status: Status, *, core: params.InjectedCore) -> None:
     """Move a task of this project to another status, and print its new path.
 
-    A move that is not allowed is refused, and the error names the allowed ones. A move to `done` or `cancelled`
+    A move that is not allowed is refused, and the error names the allowed ones. A task with open questions cannot
+    move from `planning` to `approved`. A move to `done` or `cancelled`
     writes `closed` with today's date into the task's header, and a move back removes it. A move out of `paused`
     removes the `paused` line, the reason of the pause, from the header. A move to `approved`, `paused`, `done`, or
     `cancelled`, and a move to `new` from `planning` or `inbox`, is committed at once, with the task's uncommitted
