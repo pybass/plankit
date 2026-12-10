@@ -190,7 +190,7 @@ command "plankit" cmd+shift+p n=$(printf %s "$AGT_SESSION_NAME" | sed -nE 's/^([
 
 How to give Codex the skill, and how to let it work with the tasks.
 
-Checked with Codex 0.174.0 on macOS, with the `workspace-write` sandbox.
+Checked with Codex 0.175.0 on macOS, with the `workspace-write` sandbox.
 
 ### Install the skill
 
@@ -214,10 +214,13 @@ files, add the store to `~/.codex/config.toml` as a full path:
 writable_roots = ["/Users/you/.plankit"]
 ```
 
-### The trap: commands that write Git data
+With this setting, `plankit new` creates a task inside the sandbox,
+without your approval.
 
-`plankit new` and every commit, made by `plankit commit` or
-`plankit move`, write inside the store's `.git` folder. The sandbox
+### The trap: commands that commit
+
+Every commit, made by `plankit commit`, `plankit move`, or
+`plankit delete`, writes inside the store's `.git` folder. The sandbox
 keeps a `.git` folder read-only, also in a folder that you made
 writable, so these commands fail inside it. Codex has to run them
 outside the sandbox, with your approval. Adding the `.git` folder itself

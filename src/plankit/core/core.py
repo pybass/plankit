@@ -376,15 +376,22 @@ class Core:
 
         Returns the path of the file. The number is the highest task number in all status folders and in the store's
         history of deleted files, plus one, so the number of a deleted finding is not given again; calls that run at
-        the same moment get different numbers. The file holds only the header with today's date. Nothing is committed.
-        Raises PlankitError when *slug* is not lowercase words or digits joined by hyphens, when Git cannot read the
-        store, or when the folder with the project's tasks is missing.
+        the same moment get different numbers. The file holds only the header with today's date. Nothing is committed,
+        and nothing is written in the store's `.git` folder. Raises PlankitError when *slug* is not lowercase words or
+        digits joined by hyphens, when Git cannot read the store, when a file or folder cannot be written, or when the
+        folder with the project's tasks is missing.
         """
         tasks_dir = self.tasks_dir(project_name)
         if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", slug):
             raise PlankitError(f"The slug must be lowercase words joined by hyphens, such as `fix-login-bug`, not `{slug}`.")
+        try:
+            return self._create_task_file(tasks_dir, project_name, slug, inbox=inbox)
+        except OSError as e:  # str(e) names the file or folder that failed
+            raise PlankitError(str(e)) from e
+
+    def _create_task_file(self, tasks_dir: Path, project_name: str, slug: str, *, inbox: bool) -> Path:
+        """Reserve the next free number and create the task file under it; see `create_task`. OSError is left to the caller."""
         # A reservation is a file named by the number alone, so one call at a time holds a number, whatever the slugs.
-        # It is kept inside `.git`, where the store's Git status does not show it.
         reservations_dir = self._reservations_dir(project_name)
         reservations_dir.mkdir(parents=True, exist_ok=True)
         while True:
@@ -571,8 +578,12 @@ class Core:
         return f"{number_text}: {heading}"
 
     def _reservations_dir(self, project_name: str) -> Path:
-        """Return the folder where `create_task` and `delete_finding` hold the numbers of the project they work on."""
-        return self.store_dir / ".git" / "plankit-numbers" / project_name
+        """Return the folder where `create_task` and `delete_finding` hold the numbers of the project they work on.
+
+        It is outside `.git`: a sandbox such as Codex's keeps `.git` read-only also in a writable store. plankit never
+        commits the folder; while it holds a file, the store's Git status shows it unless the store ignores it.
+        """
+        return self.store_dir / ".numbers" / project_name
 
     def _session_record(self, session_id: str) -> Path:
         """Return the file that holds the task of an agent session; raises PlankitError when *session_id* cannot be a file name.
