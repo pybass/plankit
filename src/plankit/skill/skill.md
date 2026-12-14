@@ -264,10 +264,8 @@ A search of the project does not reach the tasks. Always give the folder.
 - Task 18: `plankit path 18`. Find a task by its number only this way:
   the command stops when the number has no file, or more than one.
 - Every task, with its status in the path: `fd -e md . <tasks>`
-- New, with nobody at work on them: `fd -e md . <tasks>/new`
-- Findings that wait for the user: `fd -e md . <tasks>/inbox`
-- In work now: `fd -e md . <tasks>/doing`
-- Put off on purpose: `fd -e md . <tasks>/paused`
+- In some statuses: `fd -e md . <tasks> | rg '/(new|doing)/'`. Never
+  search in one status folder: an empty one is removed.
 - Titles: `rg '^# ' <tasks>`
 - A tag: `rg '^tags:.*\bbug\b' <tasks>`
 - The tasks that refer to task 18: `rg '^refs:.*\b18\b' <tasks>`
@@ -409,8 +407,13 @@ yes, Q4 disk, explain Q3".
   open label plus one.
 - End every question with `Proposed:`, your answer, and its reason. When
   there is a real choice, list the options first.
-- When the user answers, write the decision in Decisions and remove the
-  question. When the user puts a question off, move it to Later.
+- If the user says they do not understand a question, ask it again
+  through one example from their project: what happens in it with
+  each option.
+- Move each part the user decides to Decisions and each part they put
+  off to Later, and remove it from the question. Keep the rest open,
+  including parts the user only asks you to explain or says they are
+  unsure about.
 - After you add or change questions, list the open ones in your reply,
   with their labels, in the language of the chat.
 
