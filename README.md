@@ -356,6 +356,7 @@ another status or deletes a finding.
 | `↑` `↓` | Move between the tasks and the statuses.                      |
 | `Enter` | On a status: open or fold it. On a task: go to its text.      |
 | `Esc`   | Go back from the text to the list.                            |
+| `e`     | Open the task under the cursor in your editor.                |
 | `m`     | Open the menu of moves of the task under the cursor.          |
 | `C`     | Commit the uncommitted changes of the task under the cursor.  |
 | `d`     | Switch between the text of a task and its diff.               |
@@ -366,6 +367,11 @@ another status or deletes a finding.
 
 In the text of a task, the arrow and page keys scroll it. The letter
 keys and `[` `]` work on the Russian layout too.
+
+`e` runs the command in `$VISUAL`, or in `$EDITOR` when `$VISUAL` is
+not set. The TUI waits until the command ends and then reads the task
+again. An editor with its own window must wait too, such as
+`code --wait` or `zed --wait`.
 
 The diff shows what changed in a task since its last commit, so you see
 what an agent wrote before you say "commit". It is the whole file as its

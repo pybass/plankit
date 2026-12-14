@@ -1,5 +1,8 @@
 """TUI client: a terminal screen that shows the tasks of the store's projects, commits their changes, and moves them."""
 
+import os
+import shlex
+import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import groupby
@@ -216,14 +219,15 @@ class PlankitApp(App[None]):
     the store. With *task*, the cursor starts on the task of that project with this number. Every reading goes to the
     disk, so a change made by another session shows without a restart. The diff view shows the source of the whole
     task file with its uncommitted changes marked. A task with nothing to compare always shows its text. One key
-    commits the uncommitted changes of the task under the cursor, and another opens the menu of its moves.
+    commits the uncommitted changes of the task under the cursor, another opens the menu of its moves, and another
+    opens its file in the user's editor.
     """
 
     TITLE = "plankit"  # the title of the terminal window or tab
 
-    # The keys that `check_action` hides come last, and the keys before them then keep their places. `m` comes first of
-    # them: most tasks have a move. `C` stands before the keys of the diff: a task that has a diff has something to
-    # commit too.
+    # The keys that `check_action` hides come last, and the keys before them then keep their places. `e` comes first of
+    # them: every task has it. `m` comes next: most tasks have a move. `C` stands before the keys of the diff: a task
+    # that has a diff has something to commit too.
     # The two keys of the changes share a group, so the line of keys shows them as one entry, `[ ] Change`.
     # Each key has a second one: the letter on the same key of the Russian layout, where the terminal sends that letter.
     # The line of keys shows only the first key of an action.
@@ -231,6 +235,7 @@ class PlankitApp(App[None]):
         ("p,з", "pick_project", "Project"),
         ("r,к", "reload", "Reload"),
         ("q,й", "quit", "Quit"),
+        ("e,у", "edit", "Edit"),  # noqa: RUF001  # the second key is the Cyrillic letter on purpose
         ("m,ь", "move", "Move"),
         ("C,С", "commit", "Commit"),  # noqa: RUF001  # the second key is the Cyrillic letter on purpose
         ("d,в", "toggle_diff", "Diff"),
@@ -452,9 +457,11 @@ class PlankitApp(App[None]):
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:  # noqa: ARG002  # Textual sets the signature; the answer depends on the action alone
         """Hide and turn off a key where it has nothing to do.
 
-        `m` on a task without a move in the menu, `C` on a task with nothing to commit, `d` on a task with nothing to
-        compare, and the keys of the changes outside the diff view.
+        `e` without a task under the cursor, `m` on a task without a move in the menu, `C` on a task with nothing to
+        commit, `d` on a task with nothing to compare, and the keys of the changes outside the diff view.
         """
+        if action == "edit":
+            return self._status is not None
         if action == "move":
             return self._status in MENU_MOVES
         if action == "commit":
@@ -482,6 +489,40 @@ class PlankitApp(App[None]):
             return self._commit_notice(f"Task {number} committed", report)
 
         self._run_job(number, f"Committing task {number}…", f"Task {number} is not committed", commit, follow=False)
+
+    def action_edit(self) -> None:
+        """Open the file of the task under the cursor in the user's editor, then list the tasks again from disk.
+
+        The editor is the command in `$VISUAL`, or else in `$EDITOR`, with its arguments, such as `code --wait`. The
+        TUI gives the terminal to the editor until the command ends. With an editor that returns at once, such as `code`
+        without `--wait`, the TUI shows the task as it was before the edit. While a change of the task runs, the key
+        does nothing: a move would take the file away from the editor, and a save would then make a second file.
+        """
+        node = self.query_one(Tree).cursor_node
+        if self._project_name is None or node is None or not isinstance(node.data, Task):
+            return
+        if self._job_runs(self._project_name, node.data.number):
+            return
+        try:
+            editor = shlex.split(os.environ.get("VISUAL") or os.environ.get("EDITOR") or "")
+        except ValueError as e:  # a quote without its pair
+            self.notify(f"The editor command cannot be read: {e}", severity="error", markup=False)
+            return
+        if not editor:
+            self.notify("Set $EDITOR to your editor's command, such as `vim` or `code --wait`.", severity="error", markup=False)
+            return
+        try:
+            file = self._core.task_file(self._project_name, node.data.number)
+        except PlankitError as e:
+            self.notify(str(e), severity="error", markup=False)
+            return
+        try:
+            with self.suspend():
+                # The exit code is not checked: an editor quit without a save, such as `:cq` in Vim, is no error here.
+                subprocess.run([*editor, str(file)], check=False)  # noqa: S603  # the command is the user's own editor
+        except OSError as e:  # the editor's program is not found or cannot run
+            self.notify(f"The editor did not start: {e}", severity="error", markup=False)
+        self._load(self._project_name)
 
     def action_move(self) -> None:
         """Open the menu of moves for the task under the cursor, and make the move the user picks, with its commit.
