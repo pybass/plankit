@@ -115,7 +115,8 @@ skip what does not belong to the task.
 Check the work against the task and the project's rules. Report where
 the work does not do what the task says, a defect in the changed code, a
 broken rule of the project, and a choice that the user could notice or
-dispute and that neither the task nor its Outcome says. For each
+dispute and that neither the task nor its Outcome says. A choice that
+only the task's Notes for agents name is not said. For each
 finding, name the place in the work, the harm it does if left as it is,
 and the proof: a place in the code or in the task, or a rule.
 ```
@@ -127,8 +128,8 @@ round: never send a reviewer a question or a second prompt.
 After a review of the text:
 
 - Reject a finding that a step already covers.
-- Settle Work notes yourself: add, fix, or cut a note. A note never holds
-  a decision.
+- Settle Notes for agents yourself: add, fix, or cut a note. A note
+  never holds a decision.
 - In the rest of the task, edit yourself only where the meaning stays the
   same: a typo, a wrong name, simpler words, a cut of text that repeats.
 - A change of meaning there is a proposal to the user. Make one only when
@@ -142,7 +143,8 @@ After a review of the work:
 - Change only the work of this task. When you are not sure whose code a
   finding is about, leave the code and tell the user.
 - When the work made a choice that the user could notice or dispute, and
-  neither the task nor Outcome says it, remove nothing. Add the choice to
+  neither the task nor Outcome says it, remove nothing. A choice that
+  only Notes for agents name is not said. Add the choice to
   "Decided without you". A choice that the project's rules let only the
   user make, such as a new dependency, is a proposal.
 - A finding that changes a decision, or needs a choice that the task did

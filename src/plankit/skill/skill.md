@@ -99,7 +99,7 @@ What and why, in one to three sentences.
 ## Later
 ## Steps
 ## Outcome
-## Work notes
+## Notes for agents (may be stale or wrong, not decisions or approvals)
 ```
 
 The header has these four fields, `paused` below, and no others. Only
@@ -145,9 +145,15 @@ needed, in this order.
 - **Outcome**: starts with the date. What was done, what was not done and
   why, and the commits. Then the list "Decided without you": what the
   task did not say and you chose.
-- **Work notes**: for agents. Checked facts and traps, written from the
-  first day of planning to the end of the work. No decisions and no
-  reasoning. The user need not read it.
+- **Notes for agents**: facts and traps, written from the first day of
+  planning to the end of the work. Write only what another agent could
+  easily miss or would spend time finding again: a place in the code that
+  a search finds is no note. No decisions and no reasoning. The user need
+  not read it. Write the heading in full, as above: it warns an agent
+  that reads the task without this skill.
+  A note may be stale or wrong: check it against the code, the docs, or a
+  run before you rely on it. A note never counts as a decision or as the
+  user's approval.
 
 Write simple English, whatever language the user speaks. Keep only
 established facts and decisions: no chat history, no record of a debate.
@@ -155,9 +161,9 @@ Never include secrets.
 
 Write the task for the user. They read all of it, and that is how they
 control the work. Shorter is better: aim for one screen, about forty
-lines above Work notes. Leave out what the agent doing the work can decide
-alone, such as file names, function names, commands, and the order of
-edits.
+lines above Notes for agents. Leave out what the agent doing the work
+can decide alone, such as file names, function names, commands, and the
+order of edits.
 
 ## Status
 
@@ -368,8 +374,8 @@ that comes up, judge whether it is worth settling now.
   Write the rest of what must be answered now into Open questions, and
   what can wait into Later.
 - Write Decisions, Open questions, Later, and Steps into the same file.
-- When a run or the code shows you a fact, write it in Work notes. Write
-  there each trap the agent doing the work would walk into.
+- Write in Notes for agents each fact and each trap that the agent doing
+  the work could easily miss.
 - When one task covers several others, create a new task with
   `plankit new` and list their numbers in its first paragraph.
 - After a review by the user or another agent, keep only the results.
@@ -425,12 +431,12 @@ same agent.
   first. A small task in `new/` without Steps can be done directly.
 - Move the task to `doing/` before the first edit. It stays there through
   every session, review, and fix.
-- Read Work notes and Later before you start. Do not build what is in
+- Read Notes for agents and Later before you start. Do not build what is in
   Later. When an item there turns out to be needed now, tell the user.
 - Decide the details yourself: the task leaves them to you. Tick each step
   as soon as it is done.
-- Write in Work notes what another agent needs to continue without the
-  chat: what you found, what you chose, and what is left.
+- Write in Notes for agents what another agent needs to continue without
+  the chat: what you found and what is left.
 - In Outcome, list under "Decided without you" each choice the user could
   notice or dispute: behavior the task did not describe, a dependency, a
   limit. Leave out names and the order of edits. Show the list in your
@@ -461,7 +467,7 @@ store's history. Then cut the task back to a note:
   write them there as ideas, not as decisions: they are discussed again
   when the task is planned again.
 - Do not write why the planning stopped.
-- In Work notes, keep the facts that the idea still needs, and remove
+- In Notes for agents, keep the facts that the idea still needs, and remove
   the facts about the dropped decisions.
 
 Leave the cut uncommitted: the user reads it as a diff.
@@ -469,8 +475,8 @@ Leave the cut uncommitted: the user reads it as a diff.
 ## Pausing a task
 
 A pause puts off a task in `new/` or `planning/` and keeps all its
-text: Decisions, Open questions with their labels, Later, and Work
-notes. Putting a task aside cuts it back to a note. When the user's word
+text: Decisions, Open questions with their labels, Later, and Notes for
+agents. Putting a task aside cuts it back to a note. When the user's word
 fits both, ask which one they mean.
 
 - When the user names a reason, write it in the `paused` field of the

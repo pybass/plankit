@@ -155,7 +155,7 @@ Moves between statuses:
   with open questions cannot be approved: answer them first.
 - `planning -> new`: you put the task aside. Only you decide. The agent
   cuts it back to a note: the idea, the thoughts you ask it to keep, and
-  the checked facts that the idea still needs.
+  the notes for agents that the idea still needs.
 - `approved -> doing`: you ask an agent to carry the task out, and it
   starts.
 - `new -> doing`: a small task done without steps.
