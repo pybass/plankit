@@ -92,7 +92,7 @@ closed: 2026-12-05
 ---
 # Title
 
-What and why, in one to three sentences.
+What and why: short, simple, and clear.
 
 ## Decisions
 ## Open questions
@@ -130,7 +130,11 @@ needed, in this order.
 
 - **Decisions**: what the work will do, as the user agreed it. Say what
   the user will see, not how the code does it. What the work will not do
-  at all is a decision too.
+  at all is a decision too. Keep the reason that was stated for a
+  decision with it: a reviewer needs it to judge the decision. The reason
+  of your proposal counts when the user accepts the proposal, unless they
+  reject the reason or give another one: then keep theirs, if any. When
+  none was stated, write none, and never invent one.
 - **Open questions**: only what the user must answer now. Each one has a
   label, `Q1`, `Q2`, and so on, and your proposed answer. See "Asking
   questions".
@@ -163,7 +167,9 @@ Write the task for the user. They read all of it, and that is how they
 control the work. Shorter is better: aim for one screen, about forty
 lines above Notes for agents. Leave out what the agent doing the work
 can decide alone, such as file names, function names, commands, and the
-order of edits.
+order of edits. The user reads the summary and Decisions first: keep both
+short, simple, and clear, but never drop a reason, a condition, or an
+exception to save space.
 
 ## Status
 
@@ -410,10 +416,10 @@ yes, Q4 disk, explain Q3".
 - If the user says they do not understand a question, ask it again
   through one example from their project: what happens in it with
   each option.
-- Move each part the user decides to Decisions and each part they put
-  off to Later, and remove it from the question. Keep the rest open,
-  including parts the user only asks you to explain or says they are
-  unsure about.
+- Move each part the user decides to Decisions, with its reason, and each
+  part they put off to Later, and remove it from the question. Keep the
+  rest open, including parts the user only asks you to explain or says
+  they are unsure about.
 - After you add or change questions, list the open ones in your reply,
   with their labels, in the language of the chat.
 

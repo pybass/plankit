@@ -184,10 +184,11 @@ Claude and Codex" is both. When you name none, the agents of the
 one agent of your agent's own kind.
 
 No reviewer has seen the chat. They check the task against the code and
-the project's rules, or the work against the task and the rules. Your
-agent fixes small errors in the task, or the defects in the work,
-itself. It brings you only what needs your decision, as numbered
-proposals.
+the project's rules, or the work against the task and the rules. They
+also check the reasons of the decisions, and your agent tells you about
+each wrong reason, even when the decision still holds. Your agent fixes
+small errors in the task, or the defects in the work, itself. It brings
+you only what needs your decision, as numbered proposals.
 
 `tags` come from a closed list. Each tag has a description that tells an
 agent when the tag fits. An agent adds only the tags of the list, and

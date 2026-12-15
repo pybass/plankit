@@ -88,6 +88,14 @@ Read these in full, in this order:
 
 <the part for this review>
 
+For each decision of the task that has a reason, think whether the reason
+is true and whether it really supports the decision. Report an error in
+it, also when it does no harm now, and say whether the decision still
+holds. Name the decision as the place. The proof that a reason is false
+is a place in the code, in the docs, or in the task. The proof that it
+does not support the decision is your argument. A missing reason is no
+finding.
+
 Number the findings. Report the findings only: no summary, no praise,
 and no list of what is correct.
 ```
@@ -124,6 +132,14 @@ and the proof: a place in the code or in the task, or a rule.
 When the reviewers have answered, merge the findings that say the same
 thing. Reject a finding that has no proof or that does no harm. One
 round: never send a reviewer a question or a second prompt.
+
+A finding about the reason of a decision has its own rule, in both
+reviews, and the other rules for findings do not apply to it. Check it
+yourself, in the code or by its argument. When the error is real, always
+make it a proposal, even if it does no harm now, could wait, or leaves
+the decision right: without its reason, the whole task may be pointless.
+Say whether the decision still holds, and change neither the decision nor
+its reason before the user answers.
 
 After a review of the text:
 
