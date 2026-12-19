@@ -95,8 +95,9 @@ When you talk to an agent, you may call a task a plan, an idea, or a
 note, in any language: "plan 18" is task 18, and "save an idea" creates
 a task.
 
-A task stays short, about one screen. You read all of it, and that is how
-you control the work. The agent decides the details while it works.
+A task stays short: it holds only what you must agree to. You read all
+of it, and that is how you control the work. The agent decides the
+details while it works.
 
 The folder is the task's status, so a file listing shows where every task
 stands. To change the status, `plankit move` moves the file to another
@@ -193,9 +194,12 @@ one agent of your agent's own kind.
 No reviewer has seen the chat. They check the task against the code and
 the project's rules, or the work against the task and the rules. They
 also check the reasons of the decisions, and your agent tells you about
-each wrong reason, even when the decision still holds. Your agent fixes
-small errors in the task, or the defects in the work, itself. It brings
-you only what needs your decision, as numbered proposals.
+each wrong reason, even when the decision still holds. In a review of
+the text they also give shorter wordings of the title, the first
+paragraph, and the decisions, and your agent takes each one that loses
+nothing. Your agent fixes small errors in the task, or the defects in
+the work, itself. It brings you only what needs your decision, as
+numbered proposals.
 
 `tags` come from a closed list. Each tag has a description that tells an
 agent when the tag fits. An agent adds only the tags of the list, and

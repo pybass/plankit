@@ -109,6 +109,11 @@ missing, what in Later is needed now, and what can be cut or said in
 simpler words. For each finding, name the place in the task, the harm it
 does if left as it is, and the proof: a place in the code, or a rule. Do
 not ask for what the skill tells a task to leave out.
+
+For the title, the first paragraph, and each decision, do not report
+extra words as such a finding. When one of them can be said shorter with
+nothing lost, give the whole shorter wording. It keeps every reason,
+condition, and exception, and it needs no harm and no proof.
 ```
 
 The part for a review of the work:
@@ -130,8 +135,10 @@ and the proof: a place in the code or in the task, or a rule.
 ```
 
 When the reviewers have answered, merge the findings that say the same
-thing. Reject a finding that has no proof or that does no harm. One
-round: never send a reviewer a question or a second prompt.
+thing. Reject a finding that has no proof or that does no harm, except a
+shorter wording of the title, the first paragraph, or a decision in a
+review of the text. One round: never send a reviewer a question or a
+second prompt.
 
 A finding about the reason of a decision has its own rule, in both
 reviews, and the other rules for findings do not apply to it. Check it
@@ -150,6 +157,13 @@ After a review of the text:
   same: a typo, a wrong name, simpler words, a cut of text that repeats.
 - A change of meaning there is a proposal to the user. Make one only when
   you are sure the task needs it before approval.
+- Write a shorter wording of the title, the first paragraph, or a
+  decision into the task yourself, without a question to the user, when
+  you are sure that it loses nothing: no knowledge, idea, or meaning,
+  and no reason, condition, or exception. When you are not sure, keep
+  the task's wording. Of two wordings for one text, take the shorter one
+  that loses nothing. A decision with a confirmed error in its reason
+  stays as it is until the user answers.
 
 After a review of the work:
 

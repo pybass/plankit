@@ -165,12 +165,24 @@ established facts and decisions: no chat history, no record of a debate.
 Never include secrets.
 
 Write the task for the user. They read all of it, and that is how they
-control the work. Shorter is better: aim for one screen, about forty
-lines above Notes for agents. Leave out what the agent doing the work
-can decide alone, such as file names, function names, commands, and the
-order of edits. The user reads the summary and Decisions first: keep both
-short, simple, and clear, but never drop a reason, a condition, or an
-exception to save space.
+control the work. Shorter is better, but a task has no target length:
+one with many needed decisions is long. Leave out what the agent doing
+the work can decide alone, such as file names, function names, commands,
+and the order of edits.
+
+The user reads the title, the first paragraph, and Decisions first: keep
+them short, simple, and clear. When they are wordy, the user stops
+reading and just agrees. Before each edit of one of them, think how to
+say it in fewer and simpler words:
+
+- Write the meaning, not the user's words: the user may be wordy.
+- Before you add a decision, read the others: it may be better to change
+  one of them than to add a new one.
+- Shorten only when you are sure that nothing is lost: no knowledge,
+  idea, or meaning, and no reason, condition, or exception. Valuable
+  information comes first, brevity second.
+- This is a rule for the wording. What the agent doing the work can
+  decide alone still stays out of the task.
 
 ## Status
 
