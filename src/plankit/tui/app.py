@@ -26,7 +26,7 @@ from textual.worker import Worker, WorkerState
 
 from plankit.core.core import Core
 from plankit.core.errors import PlankitError
-from plankit.core.models import CommitReport, Status, Task
+from plankit.core.models import CommitReport, Result, Status, Task
 
 type Notice = tuple[str, SeverityLevel]  # a message for the screen, with its severity
 
@@ -38,6 +38,7 @@ class MenuMove:
     key: str
     label: str
     status: Status | None  # None = delete the finding
+    result: Result | None = None  # the result that a move to `closed` gives the task
 
 
 # The moves that the menu offers from each status: only the moves that are the user's word and need no edit of the
@@ -46,7 +47,7 @@ MENU_MOVES: dict[str, tuple[MenuMove, ...]] = {
     "inbox": (MenuMove("n", "to new: accept the finding", "new"), MenuMove("d", "delete the finding", None)),
     "new": (MenuMove("p", "to paused", "paused"),),
     "planning": (MenuMove("a", "to approved", "approved"), MenuMove("p", "to paused", "paused")),
-    "doing": (MenuMove("d", "to done", "done"),),
+    "doing": (MenuMove("d", "to closed, as done", "closed", "done"),),
     "paused": (MenuMove("p", "to planning", "planning"),),
 }
 
@@ -298,7 +299,7 @@ class PlankitApp(App[None]):
         self._start_task = task  # the number of the task the cursor starts on; None = the first task of the list
         self._project_name: str | None = None  # the project on the screen; None until one is chosen
         # The statuses whose tasks are folded away in the list. Not `_closed`: Textual keeps its own state under that name.
-        self._folded = {"paused", "done", "cancelled"}
+        self._folded = {"paused", "closed"}
         self._diff_view = False  # the user turned the diff view on; it holds from task to task
         self._has_diff = False  # the task in the right pane has something to compare
         self._has_changes = False  # the task in the right pane has uncommitted changes
@@ -416,6 +417,8 @@ class PlankitApp(App[None]):
                 label = Text.assemble(
                     "● " if task.changed else "  ",  # TaskTree colours the mark
                     (f"{task.number:>{number_width}} ", "dim"),
+                    # A closed task shows how its work ended; `?` stands for a header that names no result.
+                    ({"done": "✓ ", "dropped": "✗ ", None: "? "}[task.result], "dim") if status == "closed" else "",
                     task.title,
                 )
                 node.add_leaf(label, data=task)
@@ -539,12 +542,12 @@ class PlankitApp(App[None]):
         if self._job_runs(self._project_name, number):
             return
 
-        def move(target: Status, reason: str | None) -> None:
+        def move(target: Status, reason: str | None, result: Result | None) -> None:
             def change(project_name: str) -> Notice:
                 current = self._core.task_file(project_name, number).parent.name
                 if current != source:
                     raise PlankitError(f"another session moved it to `{current}`. Press r to see it.")
-                report = self._core.move_task(project_name, number, target, reason=reason)
+                report = self._core.move_task(project_name, number, target, reason=reason, result=result)
                 if report.changes_wait:
                     return f"Task {number} moved to {target}, without a commit: its changes wait for C", "information"
                 return self._commit_notice(f"Task {number} moved to {target}", report.commit)
@@ -559,7 +562,7 @@ class PlankitApp(App[None]):
 
         def on_reason(reason: str | None) -> None:
             if reason is not None:
-                move("paused", reason)
+                move("paused", reason, None)
 
         def on_pick(picked: MenuMove | None) -> None:
             if picked is None:
@@ -569,7 +572,7 @@ class PlankitApp(App[None]):
             elif picked.status == "paused":
                 self.push_screen(PauseReason(number), on_reason)  # type: ignore[unused-awaitable]  # Textual opens the screen without an await; nothing here waits for it
             else:
-                move(picked.status, None)
+                move(picked.status, None, picked.result)
 
         self.push_screen(MoveMenu(number, MENU_MOVES[source]), on_pick)  # type: ignore[unused-awaitable]  # Textual opens the screen without an await; nothing here waits for it
 

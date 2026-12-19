@@ -19,6 +19,7 @@ from plankit.core.models import (
     InitReport,
     MoveReport,
     Records,
+    Result,
     SkillPart,
     SkillStubReport,
     Status,
@@ -27,15 +28,15 @@ from plankit.core.models import (
 )
 
 # The statuses a task may move to from each status. Keyed by `str`: the current status is read from a folder's name.
+# A move to `closed` or out of it depends on the task's result too: see `Core.move_task`.
 ALLOWED_MOVES: dict[str, tuple[Status, ...]] = {
-    "inbox": ("new", "cancelled"),
-    "new": ("planning", "doing", "paused", "cancelled"),
-    "planning": ("approved", "new", "paused", "cancelled"),
-    "approved": ("doing", "planning", "cancelled"),
-    "doing": ("done", "planning", "cancelled"),
-    "paused": ("planning", "new", "cancelled"),
-    "done": ("doing",),
-    "cancelled": ("new",),
+    "inbox": ("new", "closed"),
+    "new": ("planning", "doing", "paused", "closed"),
+    "planning": ("approved", "new", "paused", "closed"),
+    "approved": ("doing", "planning", "closed"),
+    "doing": ("planning", "closed"),
+    "paused": ("planning", "new", "closed"),
+    "closed": ("doing", "new"),
 }
 
 # The tags that come with plankit, for every store; see `Core.tags`.
@@ -143,8 +144,9 @@ class Core:
 
         The time of a task's last change is the time its file was last saved: an edit, also one that is not committed,
         and a move by `move_task`. Tasks saved at the same moment go by number, the highest first.
-        Each task says whether the store has uncommitted changes in it. A file that is not named as a task is left out.
-        A task with no heading, or with a file that cannot be read, has its slug as the title.
+        Each task says whether the store has uncommitted changes in it, and a closed task names its result. A file that
+        is not named as a task is left out. A task with no heading, or with a file that cannot be read, has its slug as
+        the title.
         Raises PlankitError when the project's folder is missing, or when Git cannot read the store.
         """
         tasks_dir = self.tasks_dir(project_name)
@@ -156,7 +158,7 @@ class Core:
         # What is in work comes first, then the statuses from the nearest to the work to the farthest; closed tasks come last.
         # The findings of the inbox are not tasks yet, so they come after `new`. Paused tasks wait on purpose, so they come
         # after the inbox, which waits for the user's word.
-        statuses: tuple[Status, ...] = ("doing", "approved", "planning", "new", "inbox", "paused", "done", "cancelled")
+        statuses: tuple[Status, ...] = ("doing", "approved", "planning", "new", "inbox", "paused", "closed")
         for status in statuses:
             tasks_of_status = []
             for task_file in (tasks_dir / status).glob("*.md"):
@@ -164,15 +166,19 @@ class Core:
                 if not match:
                     continue
                 saved_at = 0  # a file whose time cannot be read goes last in its status
+                result = None
                 try:
                     saved_at = task_file.stat().st_mtime_ns
-                    title = Task.heading_in(task_file.read_text()) or match[2]
+                    text = task_file.read_text()
+                    title = Task.heading_in(text) or match[2]
+                    if status == "closed":
+                        result = Task.result_in(text)
                 except FileNotFoundError:
                     continue  # another session moved the task after the folder was listed; the next call finds it
                 except OSError, UnicodeDecodeError:
                     title = match[2]  # the task is listed all the same; `read_task` says why its file cannot be read
                 number = int(match[1])
-                task = Task(number=number, status=status, title=title, file=task_file, changed=number in changed)
+                task = Task(number=number, status=status, title=title, file=task_file, changed=number in changed, result=result)
                 tasks_of_status.append((saved_at, task))
             tasks += [task for _, task in sorted(tasks_of_status, key=lambda item: (item[0], item[1].number), reverse=True)]
         return tasks
@@ -279,28 +285,35 @@ class Core:
                 push_error = str(e)
         return CommitReport(summary=summary, push_error=push_error)
 
-    def move_task(self, project_name: str, number: int, status: Status, *, reason: str | None = None) -> MoveReport:  # noqa: PLR0915  # one move and its rollback share the old path, text, and time
+    def move_task(  # noqa: PLR0915  # one move and its rollback share the old path, text, and time
+        self, project_name: str, number: int, status: Status, *, reason: str | None = None, result: Result | None = None
+    ) -> MoveReport:
         """Move the numbered task of the project to the folder of *status*, and commit it when the rules of a commit say so.
 
         A move from `planning` to `approved` is refused while the task has open questions. A move to `paused` with a
         *reason* writes it as the `paused` line, the last line of the task's header, in place of an older one; a
         reason that is empty after its spaces are stripped is no reason.
-        A move to `done` or `cancelled` writes `closed` with today's date as the last line of the task's header, and a
-        move out of them removes that line. A move out of `paused` removes the `paused` line, the reason of the pause.
+        A move to `closed` needs a *result*. `dropped` closes a task from any status, and `done` only from `doing`: a
+        task that was not in work has no result to accept. The move writes `closed` with today's date and `result` as
+        the last lines of the task's header, and a move out of `closed` removes both. A task closed as `done` returns
+        only to `doing`, and one closed as `dropped` only to `new`, so a dropped task does not reach `doing` past the
+        user's approval. A move out of `paused` removes the `paused` line, the reason of the pause.
         The moved file gets the time of the move, so `list_tasks` lists the task first in its new status. A move to
-        `approved`, `paused`, `done`, or `cancelled`, and a move to `new` from `planning` or `inbox`, is the user's word,
+        `approved`, `paused`, or `closed`, and a move to `new` from `planning` or `inbox`, is the user's word,
         so it is always committed, with the task's uncommitted text: no unread edit hides in a folded group. The agent cuts the
         task only after the move from `planning` to `new`, so the commit of that move keeps the full text in the store's
         history. Any other move is committed only when the task had no uncommitted change; a task that had one is moved
         and left uncommitted, for the user to read. `commit_tasks` makes and pushes the commit, with the status change as the
-        message. When the header cannot be written or the commit fails, the task is put back where it was, with its old
-        text and time. After the move, also when the task was put back, every status folder of the project that is empty is
+        message, and the result after it for a move to `closed`. When the header cannot be written or the commit fails,
+        the task is put back where it was, with its old text and time. After the move, also when the task was put back,
+        every status folder of the project that is empty is
         removed, so a folder is gone when its last task leaves it; a folder that holds any file, or that cannot be
         removed, stays. A move that is refused removes nothing. Raises PlankitError when the task does not exist, when
         its number has more than one file, when the move is not in `ALLOWED_MOVES`, when a reason is given for a move to
-        another status than `paused` or is more than one line, when the task's file cannot be moved, read, or written, when a
-        task without a header moves to `done` or `cancelled` or is paused with a reason, when the commit fails, or when
-        the project's folder is missing.
+        another status than `paused` or is more than one line, when a move to `closed` has no result or another move has
+        one, when the result does not allow the move, when a closed task names no result in its header, when the task's
+        file cannot be moved, read, or written, when a task without a header is closed or is paused with a reason, when
+        the commit fails, or when the project's folder is missing.
         """
         tasks_dir = self.tasks_dir(project_name)
         pattern = f"*/{number:04d}-*.md"
@@ -320,9 +333,21 @@ class Core:
             if any(unicodedata.category(char) in {"Cc", "Zl", "Zp"} for char in reason):
                 raise PlankitError("The reason of a pause must be one line of text.")
             reason = reason.strip() or None
-        closes = status in {"done", "cancelled"}
+        closes = status == "closed"
+        if closes and result is None:
+            raise PlankitError(
+                "A move to `closed` needs the result: `done` when the user accepted the work, "
+                "or `dropped` when the user dropped the task."
+            )
+        if result is not None and not closes:
+            raise PlankitError(f"Only a move to `closed` takes a result, not a move to `{status}`.")
+        if result == "done" and current != "doing":
+            raise PlankitError(
+                f"Task {number} is in `{current}`, and only a task in `doing` can be closed as `done`: "
+                "a task that was not in work has no result to accept."
+            )
         approves = current == "planning" and status == "approved"
-        edits_header = closes or reason is not None or current in {"done", "cancelled", "paused"}
+        edits_header = closes or reason is not None or current in {"closed", "paused"}
         old_text = new_text = None
         if edits_header or approves:
             try:
@@ -334,19 +359,34 @@ class Core:
                     f"Task {number} has open questions, so it cannot be approved. "
                     "Answer them, and remove them from the `## Open questions` section."
                 )
+            if current == "closed":
+                old_result = Task.result_in(text)
+                if old_result is None:
+                    raise PlankitError(
+                        f"{task_file} names no result in its header, so plankit cannot tell where the task returns. "
+                        "The user says which line the header gets: `result: done` or `result: dropped`."
+                    )
+                returns_to = "doing" if old_result == "done" else "new"
+                if status != returns_to:
+                    raise PlankitError(
+                        f"Task {number} was closed as `{old_result}`, so it returns to `{returns_to}`, not to `{status}`."
+                    )
             # Only the header is changed: the body of a task may hold lines that look like a header.
             end = TaskContent.header_end(text)
             if edits_header and end is not None:
-                removed = ("closed:", "paused:") if current == "paused" or reason is not None else ("closed:",)
+                removed = (
+                    ("closed:", "result:", "paused:") if current == "paused" or reason is not None else ("closed:", "result:")
+                )
                 lines = [line for line in text[4:end].splitlines() if not line.startswith(removed)]
                 if closes:
                     lines.append(f"closed: {date.today().isoformat()}")  # noqa: DTZ011  # the user's local day is the date they expect in the task
+                    lines.append(f"result: {result}")
                 if reason is not None:
                     lines.append(f"paused: {reason}")
                 old_text, new_text = text, "---\n" + "".join(f"{line}\n" for line in lines) + text[end + 1 :]
             elif closes or reason is not None:
-                field = "closed" if closes else "paused"
-                raise PlankitError(f"{task_file} has no header for `{field}`. Start it with `---`, a `created:` line, and `---`.")
+                fields = "`closed` and `result`" if closes else "`paused`"
+                raise PlankitError(f"{task_file} has no header for {fields}. Start it with `---`, a `created:` line, and `---`.")
         old_times = None  # only the order of `list_tasks` needs the time, so a file whose time cannot be read still moves
         with contextlib.suppress(OSError):
             old_times = task_file.stat()
@@ -364,11 +404,11 @@ class Core:
                 moved_file.touch()
             if new_text is not None:
                 _replace_text(moved_file, new_text)
-            if had_changes and status not in {"approved", "paused", "done", "cancelled"} and current not in {"planning", "inbox"}:
+            if had_changes and status not in {"approved", "paused", "closed"} and current not in {"planning", "inbox"}:
                 return MoveReport(task_file=moved_file, commit=None, changes_wait=True)
-            commit = self.commit_tasks(project_name, [number], f"{current} -> {status}")
+            commit = self.commit_tasks(project_name, [number], f"{current} -> {status}" + (f" ({result})" if closes else ""))
         except PlankitError:
-            # A move without its `closed` line or its commit would be refused on the next try, so the task goes back with
+            # A move without its header lines or its commit would be refused on the next try, so the task goes back with
             # its old text and the try can be repeated.
             task_file.parent.mkdir(exist_ok=True)  # a move of another session removes the folder if this task was its last
             moved_file.rename(task_file)
@@ -458,7 +498,7 @@ class Core:
         if finding_file.parent.name != "inbox":
             raise PlankitError(
                 f"Task {number} is in `{finding_file.parent.name}`, not in `inbox`: only a finding can be deleted. "
-                "A task can be cancelled."
+                "A task can be closed as `dropped`."
             )
         try:
             finding_text = finding_file.read_bytes()

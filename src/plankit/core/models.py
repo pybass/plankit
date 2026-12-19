@@ -9,8 +9,12 @@ from typing import Literal
 from plankit.core.errors import PlankitError
 
 # A task's status: the name of its folder. `inbox` holds an agent's findings, which wait for the user's word. `paused`
-# holds unfinished tasks that the user put off on purpose, with all their text.
-type Status = Literal["inbox", "new", "planning", "approved", "doing", "paused", "done", "cancelled"]
+# holds unfinished tasks that the user put off on purpose, with all their text. `closed` holds the tasks whose work has
+# ended, whatever its end.
+type Status = Literal["inbox", "new", "planning", "approved", "doing", "paused", "closed"]
+# How the work on a closed task ended, as the `result` line of its header says: the user accepted the result, or the user
+# dropped the task.
+type Result = Literal["done", "dropped"]
 # The two kinds of records that a project has in the store: the name of the folder that holds them.
 type Records = Literal["tasks", "procedures"]
 # A part of the skill kept apart from its main text: an agent reads it only when it needs it.
@@ -103,11 +107,30 @@ class Task:
     title: str  # the task's heading, or the slug of its file while the task has none
     file: Path
     changed: bool  # the store has uncommitted changes in the task
+    result: Result | None  # None = the task is not closed, or its header names no result
 
     @staticmethod
     def heading_in(text: str) -> str:
         """Return the first heading in the text of a task file, or an empty string when the text has none."""
         return next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), "")
+
+    @staticmethod
+    def result_in(text: str) -> Result | None:
+        """Return the result that the header in the text of a task file names in its `result` line.
+
+        None when the text has no header, when the header has no such line, or when the line holds another word than
+        `done` or `dropped`: the user may edit the file by hand.
+        """
+        end = TaskContent.header_end(text)
+        for line in text[4:end].splitlines() if end is not None else ():
+            if line.startswith("result:"):
+                value = line.removeprefix("result:").strip()
+                if value == "done":
+                    return "done"
+                if value == "dropped":
+                    return "dropped"
+                return None
+        return None
 
     @staticmethod
     def has_open_questions(text: str) -> bool:

@@ -67,8 +67,8 @@ in the store.
 
 `<tasks>/<status>/NNNN-slug.md`
 
-- `<status>` is one of eight folders: `inbox`, `new`, `planning`,
-  `approved`, `doing`, `paused`, `done`, `cancelled`. The folder is the
+- `<status>` is one of seven folders: `inbox`, `new`, `planning`,
+  `approved`, `doing`, `paused`, `closed`. The folder is the
   task's status; the file has no status field. Never make any other
   folder.
 - `NNNN` is the task number, four digits. It is the task's id: "task 18"
@@ -90,6 +90,7 @@ created: 2026-12-03
 tags: bug
 refs: 15, 22
 closed: 2026-12-05
+result: done
 ---
 # Title
 
@@ -103,19 +104,24 @@ What and why: short, simple, and clear.
 ## Notes for agents (may be stale or wrong, not decisions or approvals)
 ```
 
-The header has these four fields, `paused` below, and no others. Only
+The header has these five fields, `paused` below, and no others. Only
 `created` is always there: never write a field that has no value.
 
 - `tags`: see "Tags".
 - `refs`: the numbers of the other tasks of this project without which
   this task is misread, not every task that the text names. Write them
   without leading zeros. Add a task when you find one during the work on
-  this task, and keep it when it is done or cancelled. `refs` is
+  this task, and keep it when it is closed. `refs` is
   information: it sets no order and forbids nothing. When a listed task
   affects a decision of this task, say how in the text.
-- `closed`: the date the user said "done" or "cancel". `plankit move`
-  writes and removes it: never do it yourself. Leave the date at the
-  start of Outcome as it is: it says when the work ended.
+- `closed`: the date the user closed the task. `plankit move` writes
+  and removes it: never do it yourself. Leave the date at the start of
+  Outcome as it is: it says when the work ended.
+- `result`: how the work on a closed task ended. `done`: the user
+  accepted the result. `dropped`: the user decided not to do the task.
+  It follows the user's word: judge nothing yourself. A part that was
+  not done is named in Outcome, not in the field.
+  `plankit move` writes and removes the field: never do it yourself.
 - `paused`: why a task in `paused/` waits, such as
   `paused: waits for task 38`. Write it only when the user names a
   reason. See "Pausing a task". `plankit move` removes it when the task
@@ -193,7 +199,7 @@ say it in fewer and simpler words:
   it becomes a task.
 - `new/`: a note that nobody works on now. It is the first stage of a
   task, whatever its age: a task returned from `planning/`, `paused/`,
-  or `cancelled/` is here too.
+  or `closed/` is here too.
 - `planning/`: the task is being planned, in one session or in several.
 - `approved/`: the user approved the task. Nobody has started the work.
 - `doing/`: the work goes on, in one session or in many: building,
@@ -202,20 +208,23 @@ say it in fewer and simpler words:
 - `paused/`: the user put the task off on purpose. It keeps all its
   text, so the work goes on later from where it stopped. It is
   unfinished, but nobody works on it.
-- `done/`: the user accepted the result. Outcome says what happened.
-- `cancelled/`: the user decided not to do it. Outcome says why.
+- `closed/`: the work on the task has ended. The `result` field says
+  how. For `done`, Outcome says what happened. For `dropped`, Outcome
+  says why.
 
 The user holds two gates: only the user approves a task, and only the user
-calls it done. Never move a task to `done/` on your own, even when every
-step is ticked.
+calls it done. Never close a task on your own, even when every step is
+ticked.
 
-To change the status, run `plankit move 18 approved`, never `mv`. The
+To change the status, run `plankit move 18 approved`, never `mv`. A move
+to `closed` needs the result, and the command refuses the move without
+it: `plankit move 18 closed --result done`, or `--result dropped`. The
 command prints the task's new path. After a move, use the new path. Never
 write to the old one: that would make a second file with the same number.
 A number lives in one folder only.
 
 The command commits the task itself and says whether it did: always on a
-move to `approved`, `paused`, `done`, or `cancelled`, and on
+move to `approved`, `paused`, or `closed`, and on
 `planning -> new` and `inbox -> new`, with the task's uncommitted text,
 and on any other move only when the task has no uncommitted change.
 
@@ -223,8 +232,8 @@ Allowed moves, and who decides:
 
 - `inbox -> new`: only on the user's explicit word, such as "42 to
   new". The finding becomes a task.
-- `inbox -> cancelled`: only on the user's explicit word. See
-  "Cancelling a task".
+- `inbox -> closed` as `dropped`: only on the user's explicit word. See
+  "Dropping a task".
 - `new -> planning`: the user asks to plan the task, or to record a
   decision or a question in it.
 - `planning -> approved`: only on the user's explicit approval, and only
@@ -235,17 +244,20 @@ Allowed moves, and who decides:
   you start.
 - `new -> doing`: you, when the user asks to do a small task that has no
   Steps.
-- `doing -> done`: only on the user's explicit word.
+- `doing -> closed` as `done`: only on the user's explicit word. Only a
+  task in `doing` can be closed as `done`: a task that was not in work
+  has no result to accept.
 - `approved`, `doing -> planning`: the task no longer holds and must be
   planned again. Move it and tell the user.
 - `new`, `planning -> paused`: only on the user's explicit word. See
   "Pausing a task". A task in `approved/` or `doing/` cannot be paused.
 - `paused -> planning`, `paused -> new`: only on the user's explicit
   word. See "Pausing a task".
-- `new`, `planning`, `approved`, `doing`, `paused -> cancelled`: only on
-  the user's explicit word.
-- `done -> doing`, `cancelled -> new`: only on the user's explicit word.
-  Keep the old Outcome.
+- `new`, `planning`, `approved`, `doing`, `paused -> closed` as
+  `dropped`: only on the user's explicit word. See "Dropping a task".
+- `closed -> doing` for a task with `result: done`, `closed -> new` for
+  one with `result: dropped`: only on the user's explicit word. Keep
+  the old Outcome.
 
 Only on the user's explicit word, delete a finding with
 `plankit delete 42`. The command deletes only a finding in `inbox/`. It
@@ -288,12 +300,14 @@ A search of the project does not reach the tasks. Always give the folder.
 - Titles: `rg '^# ' <tasks>`
 - A tag: `rg '^tags:.*\bbug\b' <tasks>`
 - The tasks that refer to task 18: `rg '^refs:.*\b18\b' <tasks>`
+- The dropped tasks: `rg '^result: dropped' <tasks>`
 - A topic: `rg -i 'keyword' <tasks>`
 
-Before you design anything, search `<tasks>` for the topic, finished and
-cancelled tasks included. The folder of a hit tells its status; read its
-Outcome first. A task in `done/` or `cancelled/` describes the past: check
-it against the code before you rely on it.
+Before you design anything, search `<tasks>` for the topic, closed tasks
+included. The folder of a hit tells its status. For a hit in `closed/`,
+read the `result` line of the header and Outcome first: the path does
+not say whether the task was done or dropped. A closed task describes
+the past: check it against the code before you rely on it.
 
 A task in `doing/` is in work, maybe by another agent in another session.
 If your work touches what it changes, read the task and tell the user
@@ -304,9 +318,8 @@ before you edit anything.
 Before you add a task, file a finding, or plan a task, read in full
 every task in `new/`, `planning/`, `approved/`, `doing/`, and
 `paused/`: a search by keyword misses a task written in other words. Do it in each session
-that plans a task. To add a task, this reading and the inbox are enough:
-do not search the tasks in `done/` and `cancelled/`. To file a finding,
-search `cancelled/` too: see "Filing a finding".
+that plans a task. To add a task or to file a finding, this reading and
+the inbox are enough: do not search the tasks in `closed/`.
 
 - Write in `refs` each of these tasks without which your task is
   misread, and name them in one line of the reply. When there is none,
@@ -343,16 +356,15 @@ with `plankit new --inbox <slug>`. Never put what the user did not ask
 for into `new/`.
 
 - Say what is wrong, where in the code, and why it is not fixed now.
-- Read the unfinished tasks and the findings in `inbox/` first, and
-  search `cancelled/` for the same problem. Do not file what one of them
-  covers: the user may have cancelled the same problem before.
+- Read the unfinished tasks and the findings in `inbox/` first. Do not
+  file what one of them covers.
 - Do not file style remarks or anything you can fix in the current work.
 - Name each finding in the chat when you file it, and again in your
   final report: `finding 23 in the inbox: title`.
 
 The user reads the inbox when it suits them, and decides for each
-finding: it moves to `new/`, it moves to `cancelled/` with a reason, or
-it is deleted. See "Status".
+finding: it moves to `new/`, it is closed as `dropped` with a reason,
+or it is deleted. See "Status".
 
 ## First version first
 
@@ -474,7 +486,8 @@ same agent.
 - When the result is achieved and checked, write Outcome, leave the task
   in `doing/`, and tell the user that it waits for their word. Keep
   Outcome true while fixes go on.
-- When the user calls the task done, move the task to `done/`. For a
+- When the user calls the task done, close it:
+  `plankit move 18 closed --result done`. For a
   task that covered others, close those too and name the covering task
   in their Outcome.
 
@@ -514,10 +527,11 @@ fits both, ask which one they mean.
   would lose text the store's history does not have. Tell the user, and
   cut only after their "commit".
 
-## Cancelling a task
+## Dropping a task
 
-When the user decides not to do a task, or cancels a finding, write the
-reason in Outcome, and move the task to `cancelled/`. Keep the rest of the body. Show the reason
+When the user decides not to do a task, or rejects a finding, write the
+reason in Outcome, and close the task as dropped:
+`plankit move 18 closed --result dropped`. Keep the rest of the body. Show the reason
 you wrote in your reply: the task is committed at once, so the user does
 not read it in the store first.
 

@@ -2,17 +2,18 @@
 from pathlib import Path
 
 from plankit.cli import output, params, session
-from plankit.core.models import Status
+from plankit.core.models import Result, Status
 
 
-def run(task: int, status: Status, *, core: params.InjectedCore) -> None:
+def run(task: int, status: Status, *, result: Result | None = None, core: params.InjectedCore) -> None:
     """Move a task of this project to another status, and print its new path.
 
     A move that is not allowed is refused, and the error names the allowed ones. A task with open questions cannot
-    move from `planning` to `approved`. A move to `done` or `cancelled`
-    writes `closed` with today's date into the task's header, and a move back removes it. A move out of `paused`
-    removes the `paused` line, the reason of the pause, from the header. A move to `approved`, `paused`, `done`, or
-    `cancelled`, and a move to `new` from `planning` or `inbox`, is committed at once, with the task's uncommitted
+    move from `planning` to `approved`. A move to `closed` needs `--result`: `dropped` closes a task from any status,
+    and `done` only from `doing`. It writes `closed` with today's date and `result` into the task's header, and a move
+    back removes both. A task closed as `done` returns only to `doing`, and one closed as `dropped` only to `new`. A
+    move out of `paused` removes the `paused` line, the reason of the pause, from the header. A move to `approved`,
+    `paused`, or `closed`, and a move to `new` from `planning` or `inbox`, is committed at once, with the task's uncommitted
     text. Any other move is committed only when the task has no uncommitted change. A commit is pushed like one of
     `plankit commit`. Each status folder that is empty after the move is removed.
 
@@ -22,12 +23,15 @@ def run(task: int, status: Status, *, core: params.InjectedCore) -> None:
         The number of the task to move.
     status
         The status to move the task to.
+    result
+        How the work ended, for a move to `closed`: `done` when the user accepted the result, `dropped` when the user
+        dropped the task.
     core
         Injected by the launcher.
 
     """
     project_name = core.project_name_at(Path.cwd())
-    report = core.move_task(project_name, task, status)
+    report = core.move_task(project_name, task, status, result=result)
     print(report.task_file)
     if report.commit is not None:
         output.print_commit(report.commit)

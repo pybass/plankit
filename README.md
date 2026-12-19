@@ -34,7 +34,7 @@ mistakes.
 4. Approve the task, then give it to an agent to carry out.
 5. Get a review of the finished work from other agents before you
    accept it.
-6. Keep everything: what was done, what was cancelled, and why.
+6. Keep everything: what was done, what was dropped, and why.
 7. Let agents find all of it with a plain search of one folder.
 8. Let agents leave a note about a problem they see during other work,
    in an inbox apart from your tasks, until you accept or reject it.
@@ -70,7 +70,7 @@ it does not.
 - Agents search the tasks with `rg` and `fd`. A search of the project
   does not reach them: an agent asks `plankit path` for the folder.
 - Nothing is deleted, except a finding that you tell an agent to delete,
-  and the store's history keeps even that. Finished and cancelled tasks stay, so a search
+  and the store's history keeps even that. Closed tasks stay, so a search
   can still find them.
 - A skill teaches agents how to write and update the files. Its text is
   inside plankit, so the skill and the commands are always of one
@@ -111,8 +111,7 @@ folder. It also removes each status folder that is empty.
 | `approved/`  | You approved the task. Nobody has started the work.         |
 | `doing/`     | The work goes on: building, review, fixes, changes.         |
 | `paused/`    | You put the task off on purpose. It keeps all its text.     |
-| `done/`      | You accepted the result. The outcome is written.            |
-| `cancelled/` | You decided not to do it. The reason is written.            |
+| `closed/`    | The work has ended: the task is done, or you dropped it.    |
 
 You hold two gates: only you approve a task, and only you call it done.
 An agent never closes its own work. A task in `doing/` also tells other
@@ -122,11 +121,14 @@ An agent that notices a problem during other work writes it into
 `inbox/`, as a finding, and names it in the chat. A finding is not a
 task yet: agents do not plan or carry it out. You read the inbox when it
 suits you, and decide for each finding. Tell an agent, for example "42
-to new", and the finding becomes task 42. Or it moves to `cancelled/`
-with a reason, so that agents do not file the same problem again. Or it
+to new", and the finding becomes task 42. Or it is closed as dropped,
+with a reason. Or it
 is deleted: it leaves the folder, and only the store's history keeps it. A finding takes its number from the same sequence
 as the tasks, and the number of a deleted finding is never given again.
 Only what you ask for goes straight to `new/`.
+
+An agent does not look through the closed tasks before it files a
+finding. So it may file again a problem that you dropped.
 
 A good task that you cannot or do not want to do now goes to `paused/`.
 It leaves your way: the TUI folds the group. It keeps all its text, so
@@ -134,7 +136,7 @@ the work goes on later from where it stopped. A paused task is
 unfinished: agents read it with the other unfinished tasks, and tell you
 when a new decision goes against it. An agent never takes it up unasked.
 
-The header has up to four fields:
+The header has up to five fields:
 
 ```markdown
 ---
@@ -142,13 +144,24 @@ created: 2026-12-03
 tags: bug
 refs: 15, 22
 closed: 2026-12-05
+result: done
 ---
 ```
 
 `refs` names the other tasks to read together with this one. It is
 information for you and the agents: it sets no order between tasks.
-`closed` is the date you called the task done or cancelled it.
-`plankit move` writes it, and removes it when you return to the task.
+`closed` is the date you closed the task.
+
+`result` says how the work on a closed task ended: `done`, you accepted
+the result, or `dropped`, you decided not to do the task. The status
+says where a task is in the work, and how the work ended is another
+question, so a field answers it. The outcome in the task says what was
+done, or why the task was dropped. A part that was not done is named in
+the outcome, not in the field. The path of a closed task does not show
+the result, so a search for `^result: dropped` lists the dropped tasks.
+
+`plankit move` writes `closed` and `result`, and removes them when you
+return to the task.
 
 A paused task may have one more field, `paused`, with the reason you
 named, such as `paused: waits for task 38`. `plankit move` removes it
@@ -156,8 +169,8 @@ when the task leaves `paused/`.
 
 Moves between statuses:
 
-- `inbox -> new`, `inbox -> cancelled`: you accept or cancel a finding.
-  Only you decide.
+- `inbox -> new`, `inbox -> closed` as dropped: you accept or drop a
+  finding. Only you decide.
 - `new -> planning`: you ask an agent to plan the task.
 - `planning -> approved`: you approve the task. Only you can. A task
   with open questions cannot be approved: answer them first.
@@ -167,7 +180,9 @@ Moves between statuses:
 - `approved -> doing`: you ask an agent to carry the task out, and it
   starts.
 - `new -> doing`: a small task done without steps.
-- `doing -> done`: you accept the result. Only you can.
+- `doing -> closed` as done: you accept the result. Only you can, and
+  only from `doing`: a task that was not in work has no result to
+  accept.
 - `approved`, `doing -> planning`: the task no longer holds and must be
   planned again.
 - `new`, `planning -> paused`: you pause the task. Only you decide. A
@@ -175,9 +190,11 @@ Moves between statuses:
 - `paused -> planning`, `paused -> new`: you take the task up again.
   Only you decide. Back in `planning/`, the agent first checks the
   decisions against the code.
-- `new`, `planning`, `approved`, `doing`, `paused -> cancelled`: only
-  you decide.
-- `done -> doing`, `cancelled -> new`: you return to a task.
+- `new`, `planning`, `approved`, `doing`, `paused -> closed` as
+  dropped: only you decide. Work may be dropped at any point.
+- `closed -> doing` for a done task, `closed -> new` for a dropped one:
+  you return to a task. Only you decide. So a dropped task does not
+  reach `doing` past your approval.
 
 You can ask your agent for a review: "review task 18", or "review task
 18 with Codex". One request serves two moments. For a task in
@@ -217,7 +234,7 @@ A procedure is a private instruction for a job that you run many times:
 - Check the docs again after the tools they describe get new versions.
 
 A task does not fit such a job: it is written for one run and ends in
-`done/`. A procedure is a record of its own. It has no status, and its
+`closed/`. A procedure is a record of its own. It has no status, and its
 numbers are apart from the tasks: procedure 1 and task 1 are two
 records. plankit keeps only private procedures. An instruction that may
 be public is a skill in the project's repository.
@@ -277,6 +294,42 @@ When `plankit` in that folder already holds something else, such as
 your own file, a link, or the stub of another version, the command stops
 and names what it found. To replace it, run the command again with
 `--force`. A folder is then removed with all its files.
+
+### Upgrade to 0.0.10
+
+Version 0.0.10 has one status, `closed`, in place of `done` and
+`cancelled`. A closed task has a `result` line in its header: `done` or
+`dropped`.
+
+- Change your store by hand before you or an agent run a command of
+  the new version: until then it does not list the tasks in `done/` and
+  `cancelled/`, and it refuses to move them. In the `tasks` folder of
+  each project, write the `result` line at the end of the header of
+  each task in `done/` and `cancelled/`, and move the tasks to a new
+  `closed` folder. Leave out a folder that the project does not have.
+  For a project with the name `shop`:
+
+  ```
+  cd ~/.plankit/projects/shop/tasks
+  perl -0pi -e 's/\n---\n/\nresult: done\n---\n/' done/*.md
+  perl -0pi -e 's/\n---\n/\nresult: dropped\n---\n/' cancelled/*.md
+  mkdir closed
+  mv done/*.md cancelled/*.md closed
+  rmdir done cancelled
+  ```
+
+  Then commit the change. The commit takes every uncommitted change in
+  the tasks and the procedures of all projects:
+
+  ```
+  git -C ~/.plankit add --all projects
+  git -C ~/.plankit commit -m "move the closed tasks into closed folders"
+  ```
+
+- The stub of the skill did not change: do not install the skill again.
+- A key of your terminal, a script, or your own notes may name `done`
+  or `cancelled` as a status. `plankit move 18 done` is now
+  `plankit move 18 closed --result done`.
 
 ### Upgrade to 0.0.9
 
@@ -363,7 +416,11 @@ moment get different numbers. With `--inbox`, it creates a finding in
 `plankit move` moves a task to another status and prints its new path.
 It refuses a move that is not in the list of [moves](#tasks), and names
 the allowed ones. It also refuses to approve a task while its
-`## Open questions` section has any text. It cannot check that you gave
+`## Open questions` section has any text. A move to `closed` needs
+`--result done` or `--result dropped`, and the command refuses it
+without one: with an optional result, an agent that forgets it would
+mark a dropped task as done, and nothing would show the mistake. It
+cannot check that you gave
 your word for a move: that stays a rule for the agent.
 
 `plankit commit` commits the changes in the tasks it names to the
@@ -389,7 +446,7 @@ description. `plankit config` prints the [settings](#settings).
 procedure, which the skill keeps apart.
 
 An agent commits a task's text only on your word: "commit", a word that
-settles the task, which is "approve", "done", "cancel", "put it aside",
+settles the task, which is "approve", "done", "drop", "put it aside",
 "pause", or "to new" and "delete" for a finding, or a request for a review of a
 task in `planning/`. The commit
 before that review makes the diff after it show only what the review
@@ -399,19 +456,19 @@ edit it, until you decide. You can also commit a task yourself, with
 one key of the [TUI](#tui).
 
 `plankit move` makes the commit for a word that settles the task: a move
-to `approved`, `paused`, `done`, or `cancelled` is committed at once, with the
+to `approved`, `paused`, or `closed` is committed at once, with the
 task's uncommitted text: no unread edit hides in a folded group of the
 TUI. So is the move from `inbox` to `new`, which
 accepts a finding. So is the move from `planning` to `new`: the commit
 keeps the full text in the history, and the agent cuts the task after
 it, so you see the cut as a diff. Any other move is committed
 only when the task has no uncommitted change. That commit holds the move
-and none of the task's text, except the `closed` line that a return
-removes and the `paused` line that a move out of `paused/` removes.
+and none of the task's text, except the `closed` and `result` lines that
+a return removes and the `paused` line that a move out of `paused/` removes.
 After it your editor shows the task's later edits as a diff,
 not as a new file. A task with uncommitted text is moved and waits for
 your "commit". The message of the commit is the status change, such as
-`planning -> approved`.
+`planning -> approved`, or `doing -> closed (done)`.
 
 To see what changed, use Git in the store:
 
@@ -433,8 +490,10 @@ plankit
 ```
 
 The left side lists the tasks of the current project by status: `doing`,
-`approved`, `planning`, `new`, the findings of `inbox`, then `paused`,
-`done`, and `cancelled`, which are folded until you open them. Inside a status, the task with the latest
+`approved`, `planning`, `new`, the findings of `inbox`, then `paused`
+and `closed`, which are folded until you open them. In `closed`, a `✓`
+before the title marks a task that is done, a `✗` a task that was
+dropped, and a `?` a task whose header names no result. Inside a status, the task with the latest
 change comes first: an edit of its text, also one that is not committed,
 or a move to this status. A commit is no change. The order uses the time
 the file was last saved, so after the store is restored with
@@ -493,11 +552,11 @@ them:
 | `inbox`    | `n` to new: accept the finding; `d` delete it |
 | `new`      | `p` to paused                                 |
 | `planning` | `a` to approved; `p` to paused                |
-| `doing`    | `d` to done                                   |
+| `doing`    | `d` to closed, as done                        |
 | `paused`   | `p` to planning                               |
 
-A task in `approved/`, `done/`, or `cancelled/` has no move in the menu,
-and the line of keys has no `m` on it. To cancel a task, or to start
+A task in `approved/` or `closed/` has no move in the menu,
+and the line of keys has no `m` on it. To drop a task, or to start
 work on it, ask an agent: it writes the reason or does the work. Pick a
 move with its letter, or with the arrows and `Enter`; `Esc` closes the
 menu. The pick is the confirmation: the move is made at once, as

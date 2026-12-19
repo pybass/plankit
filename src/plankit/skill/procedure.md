@@ -8,7 +8,7 @@ A procedure is a private instruction for a job that the user runs many
 times: a study of how other tools solve what the project solves, one
 fixed kind of refactoring, a check that is repeated after each release.
 A task does not fit such a job: it is written for one run and ends in
-`done/`.
+`closed/`.
 
 A procedure is not a task, and the rules about a task do not hold for
 it: it has no status, no steps, and no outcome. A task is carried out,
