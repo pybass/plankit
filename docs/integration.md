@@ -11,15 +11,17 @@ live outside the project, so Zed does not show them on its own.
 Checked with Zed 1.31 on macOS. The `zed` command must be installed:
 choose "Install CLI" in the Zed menu.
 
-### Add the task folder
+### Add the tasks and the procedures
 
 Run this in the project's folder:
 
 ```
-zed -e . "$(plankit path)"
+zed -e . "$(dirname "$(plankit path)")"
 ```
 
-The project's window now holds two folders: the project and its tasks.
+`plankit path` prints the folder of the tasks. `dirname` gives the
+folder that holds it, where the procedures are too. The project's window
+now holds two folders: the project, and its tasks and procedures.
 When the project is not open in Zed, the command opens one window with
 both folders. Zed keeps both folders in the window after a restart.
 
@@ -35,7 +37,7 @@ The command is hard to remember, so give it a short name in the shell.
 This line works in bash, zsh, and fish:
 
 ```
-alias zp='zed -e . "$(plankit path)"'
+alias zp='zed -e . "$(dirname "$(plankit path)")"'
 ```
 
 ### The trap: a second window
@@ -46,13 +48,13 @@ from a window with the project alone. So Zed can open the project twice:
 - Zed is closed, and a command opens the project's folder alone, such as
   `zed .`. Zed restores the window with the tasks and opens a second
   window without them.
-- Zed is closed, and you add the task folder for the first time. Zed
+- Zed is closed, and you add the second folder for the first time. Zed
   restores the project's old window and opens a second window with both
   folders.
 - `zed .` has no `-e`, and the Zed setting `cli_default_open_behavior` is
   `new_window`.
 
-Close the window without the tasks. Once the task folder is added, the
+Close the window without the tasks. Once the second folder is added, the
 command above does not open a second window.
 
 ### See what changed
@@ -62,9 +64,9 @@ a time: select `.plankit` at the bottom of the panel to see the changed
 tasks and their diffs. A `config.toml` that you have not committed is
 listed there as a new file.
 
-### Remove the task folder
+### Remove the tasks and the procedures
 
-Right-click the task folder in the file tree and choose "Remove from
+Right-click the second folder in the file tree and choose "Remove from
 Project".
 
 ## Claude Code
@@ -219,8 +221,9 @@ without your approval.
 
 ### The trap: commands that commit
 
-Every commit, made by `plankit commit`, `plankit move`, or
-`plankit delete`, writes inside the store's `.git` folder. The sandbox
+Every commit, made by `plankit commit`, `plankit move`,
+`plankit delete`, or `plankit procedure commit`, writes inside the
+store's `.git` folder. The sandbox
 keeps a `.git` folder read-only, also in a folder that you made
 writable, so these commands fail inside it. Codex has to run them
 outside the sandbox, with your approval. Adding the `.git` folder itself

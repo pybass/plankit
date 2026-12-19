@@ -11,7 +11,8 @@ def run(part: SkillPart | None = None, *, core: params.InjectedCore) -> None:
     Parameters
     ----------
     part
-        A part of the skill that is kept apart from its main text: `review` prints the rules of a review.
+        A part of the skill that is kept apart from its main text: `review` prints the rules of a review, and
+        `procedure` the rules of a procedure.
     core
         Injected by the launcher.
 

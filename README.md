@@ -8,6 +8,9 @@ creates the tasks, moves them between statuses, and keeps their history.
 A skill teaches the agents to work with them, and a [TUI](#tui) shows
 them in the terminal.
 
+plankit also keeps [procedures](#procedures): private instructions for
+jobs that you run many times.
+
 plankit is in alpha until version 0.1. Anything may change between two
 versions: the commands, the skill, and the layout of the store. After an
 upgrade you may have to change your store by hand. plankit has no tests
@@ -39,6 +42,8 @@ mistakes.
 10. Keep it private: the tasks are outside the project, so they cannot
     reach its repository.
 11. Read the tasks of every project in the terminal, without an editor.
+12. Keep a private instruction for a job that you run many times, and
+    tell an agent to run it.
 
 plankit is optional. Use a task when it helps, and work without one when
 it does not.
@@ -46,9 +51,11 @@ it does not.
 ## Design
 
 - Every task is a plain Markdown file.
-- The files live in one store outside the projects:
-  `~/.plankit/projects/<project>/`. A project folder holds no tasks, and
-  the tasks survive when it is deleted.
+- The files live in one store outside the projects. Each project has a
+  folder there, `~/.plankit/projects/<project>/`, with its tasks in
+  `tasks/` and its [procedures](#procedures) in `procedures/`. The
+  project itself holds no tasks, and the tasks survive when it is
+  deleted.
 - To keep the store in another place, set `PLANKIT_DIR` to an absolute
   path. Every `plankit` command then uses that folder in place of
   `~/.plankit`. A test of plankit gets its own store this way.
@@ -79,8 +86,8 @@ it does not.
 
 ## Tasks
 
-One task is one file: `<status>/NNNN-slug.md` in the project's folder in
-the store. The number is the task's id, so you can say "look at task 18".
+One task is one file: `tasks/<status>/NNNN-slug.md` in the project's
+folder in the store. The number is the task's id, so you can say "look at task 18".
 Numbers are counted per project. A task starts as a short note: an idea
 or a bug. It may grow into decisions and steps, and it keeps the outcome.
 
@@ -196,6 +203,45 @@ when none fits, it adds none. plankit has one tag of its own, `bug`. You
 add your own tags in the [settings](#settings). A tag that already
 stands in a task and is not in the list stays, and nothing fails on it.
 
+## Procedures
+
+A procedure is a private instruction for a job that you run many times:
+
+- Study how other tools solve what the project solves, and look for
+  ideas.
+- Do one fixed kind of refactoring.
+- Check the docs again after the tools they describe get new versions.
+
+A task does not fit such a job: it is written for one run and ends in
+`done/`. A procedure is a record of its own. It has no status, and its
+numbers are apart from the tasks: procedure 1 and task 1 are two
+records. plankit keeps only private procedures. An instruction that may
+be public is a skill in the project's repository.
+
+One procedure is one file: `procedures/NNNN-slug.md` in the project's
+folder in the store. It holds a title, a short description, the
+instruction, and the notes for agents.
+
+You write a procedure with an agent, in the chat: say what the job is,
+read the agent's draft, and ask for changes, in any session. Then tell
+an agent "run procedure 1". You read the instruction, and through it you
+control every run, so it stays short. An agent changes it only when you
+agree.
+
+The notes for agents hold what is worth keeping from a run and does not
+fit the instruction, often an idea that you do not want. An agent writes
+a note when you say so: "we do not want this, save it to the notes". A
+bare "no" may mean "not now", so the agent saves nothing. At the end of
+a run the agent proposes its own notes once. An agent follows the notes
+in every run. When it thinks a note is wrong, it says so and asks you.
+
+A run leaves no record in the procedure. Its result is an edit in the
+project or a task. A new or changed procedure waits for your "commit",
+as a task does.
+
+The [TUI](#tui) does not show the procedures yet. Read them in your
+editor.
+
 ## Install
 
 plankit runs on macOS and Linux, and it needs Git. The skill tells the
@@ -228,6 +274,38 @@ your own file, a link, or the stub of another version, the command stops
 and names what it found. To replace it, run the command again with
 `--force`. A folder is then removed with all its files.
 
+### Upgrade to 0.0.9
+
+Version 0.0.9 adds [procedures](#procedures). It keeps the tasks of a
+project in a `tasks` folder inside the project's folder in the store.
+
+- Change your store by hand before you or an agent run a command of
+  the new version: until then it finds no tasks, and it gives a new task
+  the number 1. In each folder of `~/.plankit/projects`, put all that it
+  holds into a new `tasks` folder. For a project with the name `shop`:
+
+  ```
+  cd ~/.plankit/projects
+  mv shop shop-old
+  mkdir shop
+  mv shop-old shop/tasks
+  ```
+
+  Then commit the move. The commit takes every uncommitted change in
+  the tasks of all projects:
+
+  ```
+  git -C ~/.plankit add --all projects
+  git -C ~/.plankit commit -m "move the tasks into tasks folders"
+  ```
+
+- The stub of the skill is new. Install the skill again for each agent,
+  with `--force`, for example
+  `plankit skill install --force ~/.claude/skills`.
+- `plankit path` prints the `tasks` folder. When you open the tasks in
+  Zed with the command of
+  [Integration](https://github.com/pybass/plankit/blob/main/docs/integration.md#zed), take its new form.
+
 ### Upgrade to 0.0.4
 
 Version 0.0.4 calls each record a task, not a plan.
@@ -253,7 +331,7 @@ plankit init
 It creates the project's folder in the store, and the store itself when
 it is missing. It writes nothing into the project.
 
-Agents use eight more commands:
+Agents use eleven more commands:
 
 ```
 plankit path
@@ -261,6 +339,9 @@ plankit new fix-login-bug
 plankit move 18 doing
 plankit commit 18 -m "add steps"
 plankit delete 42
+plankit procedure path
+plankit procedure new study-other-tools
+plankit procedure commit 1 -m "add a note"
 plankit tags
 plankit config
 plankit skill show
@@ -289,13 +370,19 @@ deletion at once. It refuses a task in any other status. It first
 commits the finding's text, so the store's history keeps it, and a
 deletion by mistake can be undone with Git.
 
-These five stop when the project's folder is missing, so a renamed
+`plankit procedure path`, `plankit procedure new`, and
+`plankit procedure commit` do for the [procedures](#procedures) what
+`plankit path`, `plankit new`, and `plankit commit` do for the tasks. A
+new procedure file is empty.
+
+These eight stop when the project's folder is missing, so a renamed
 project cannot quietly get an empty set of tasks.
 
 `plankit tags` prints the list of [tags](#tasks), each with its
 description. `plankit config` prints the [settings](#settings).
-`plankit skill show` prints the skill, and `plankit skill show review`
-prints the rules of a review, which the skill keeps apart.
+`plankit skill show` prints the skill. `plankit skill show review` and
+`plankit skill show procedure` print the rules of a review and of a
+procedure, which the skill keeps apart.
 
 An agent commits a task's text only on your word: "commit", a word that
 settles the task, which is "approve", "done", "cancel", "put it aside",
@@ -510,9 +597,9 @@ git -C ~/.plankit remote add origin git@github.com:<you>/plankit-store.git
 git -C ~/.plankit push -u origin HEAD
 ```
 
-From then on, `plankit commit`, `plankit move`, `plankit delete`, and
-the `C` and `m` keys of the [TUI](#tui) push after each commit they
-make. When the push fails, for
+From then on, `plankit commit`, `plankit move`, `plankit delete`,
+`plankit procedure commit`, and the `C` and `m` keys of the [TUI](#tui)
+push after each commit they make. When the push fails, for
 example with no network, the commit stays, you get a warning, and the
 next commit of any of them pushes it too.
 

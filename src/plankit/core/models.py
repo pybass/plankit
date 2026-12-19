@@ -11,7 +11,10 @@ from plankit.core.errors import PlankitError
 # A task's status: the name of its folder. `inbox` holds an agent's findings, which wait for the user's word. `paused`
 # holds unfinished tasks that the user put off on purpose, with all their text.
 type Status = Literal["inbox", "new", "planning", "approved", "doing", "paused", "done", "cancelled"]
-type SkillPart = Literal["review"]  # a part of the skill kept apart from its main text: an agent reads it only when it needs it
+# The two kinds of records that a project has in the store: the name of the folder that holds them.
+type Records = Literal["tasks", "procedures"]
+# A part of the skill kept apart from its main text: an agent reads it only when it needs it.
+type SkillPart = Literal["review", "procedure"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,16 +177,16 @@ class TaskContent:
 
 @dataclass(frozen=True, slots=True)
 class InitReport:
-    """What `Core.init_project` left behind: the folder with the project's tasks, and which parts it had to create."""
+    """What `Core.init_project` left behind: the project's folder in the store, and which parts it had to create."""
 
-    tasks_dir: Path
+    project_dir: Path
     store_created: bool
-    tasks_dir_created: bool
+    project_dir_created: bool
 
 
 @dataclass(frozen=True, slots=True)
 class CommitReport:
-    """What `Core.commit_tasks` did: the commit it made, and whether the push to the store's remote failed."""
+    """What a commit of tasks or of procedures did: the commit it made, and whether the push to the store's remote failed."""
 
     summary: str  # Git's summary of the commit
     push_error: str | None  # why the push failed; None when it worked or the store has no remote

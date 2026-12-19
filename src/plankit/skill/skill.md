@@ -1,5 +1,5 @@
 The project's private tasks live outside the project, in one store for all
-projects: `~/.plankit/projects/<project>/`. A task starts as a short note:
+projects: `~/.plankit/projects/<project>/tasks/`. A task starts as a short note:
 an idea or a bug. It may grow into decisions and steps, and it keeps the
 outcome. One Markdown file per task, in a folder named after its status.
 A problem that you notice on your own waits in the inbox as a finding
@@ -36,7 +36,8 @@ the user decides. So commit a task only on the user's word.
 `plankit move` commits a change of status itself: see "Status". Commit
 only in these two cases:
 
-- The user says "commit". Commit the tasks this session changed.
+- The user says "commit". Commit the tasks and the procedures this
+  session changed. See "Procedures".
 - The user asks for a review of a task in `planning/`. The request is
   the user's word for a commit of that task: commit it before the review
   starts. See "Review of a task".
@@ -429,7 +430,7 @@ The user may ask for a review: "review task 18", or "review task 18 with
 Codex". Fresh agents review the task or the work done on it, and you
 judge their findings.
 
-`plankit skill show review` prints the procedure. Run it and read all
+`plankit skill show review` prints the rules of a review. Run it and read all
 that it prints before you start, and follow it alone: never hand the
 review to another skill, even when its description names a review or the
 same agent.
@@ -507,3 +508,10 @@ When the user decides not to do a task, or cancels a finding, write the
 reason in Outcome, and move the task to `cancelled/`. Keep the rest of the body. Show the reason
 you wrote in your reply: the task is committed at once, so the user does
 not read it in the store first.
+
+## Procedures
+
+The store also keeps procedures: private instructions for jobs that the
+user runs many times. A procedure is not a task. Before you write,
+change, run, or commit one, run `plankit skill show procedure` and read
+all that it prints.

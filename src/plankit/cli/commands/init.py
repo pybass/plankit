@@ -11,7 +11,7 @@ def run(*, core: params.InjectedCore) -> None:
         print(f"Created the task store, a Git repository: {core.store_dir}")
     else:
         print(f"The task store already exists: {core.store_dir}")
-    if report.tasks_dir_created:
-        print(f"Created the project's folder: {report.tasks_dir}")
+    if report.project_dir_created:
+        print(f"Created the project's folder: {report.project_dir}")
     else:
-        print(f"The project's folder already exists: {report.tasks_dir}")
+        print(f"The project's folder already exists: {report.project_dir}")

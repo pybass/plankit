@@ -18,6 +18,7 @@ from plankit.core.models import (
     DiffLine,
     InitReport,
     MoveReport,
+    Records,
     SkillPart,
     SkillStubReport,
     Status,
@@ -49,7 +50,8 @@ SYSTEM_TAGS = {
 class Core:
     """The application without an interface: owns the task store and every operation on it.
 
-    The store is one Git repository with the tasks of all projects, one folder per project under `projects/`.
+    The store is one Git repository with the tasks and the procedures of all projects, one folder per project under
+    `projects/`: its tasks are in the `tasks` folder there, and its procedures in `procedures`.
     Clients call these methods and show PlankitError messages to the user. Building a Core reads the store's config
     file and changes nothing on disk; it raises PlankitError when the file has a mistake, so no operation runs with
     settings the user did not mean.
@@ -88,23 +90,39 @@ class Core:
         return Path(main_checkout).name
 
     def tasks_dir(self, project_name: str) -> Path:
-        """Return the folder with the project's tasks; raises PlankitError when it is missing.
+        """Return the folder with the project's tasks; `_records_dir` says when it is created and what is raised."""
+        return self._records_dir(project_name, "tasks")
 
-        Never created here: a renamed project must not quietly get an empty set of tasks.
+    def procedures_dir(self, project_name: str) -> Path:
+        """Return the folder with the project's procedures; `_records_dir` says when it is created and what is raised."""
+        return self._records_dir(project_name, "procedures")
+
+    def _records_dir(self, project_name: str, records: Records) -> Path:
+        """Return the folder of the project's tasks or of its procedures, inside the project's folder in the store.
+
+        The folder is created when it is missing: Git keeps no empty folder, so a store that came from `git clone`
+        lacks it for a project without such records. The project's folder is never created here: a renamed project
+        must not quietly get an empty set of tasks. Raises PlankitError when the project's folder is missing, or when
+        the folder of the records cannot be created.
         """
-        tasks_dir = self.projects_dir / project_name
-        if not tasks_dir.is_dir():
+        project_dir = self.projects_dir / project_name
+        if not project_dir.is_dir():
             raise PlankitError(
-                f"{tasks_dir} does not exist. Run `plankit init` in a new project; "
+                f"{project_dir} does not exist. Run `plankit init` in a new project; "
                 f"after the project was renamed, rename its old folder in {self.projects_dir}."
             )
-        return tasks_dir
+        records_dir = project_dir / records
+        try:
+            records_dir.mkdir(exist_ok=True)
+        except OSError as e:
+            raise PlankitError(f"{records_dir}: {e}") from e
+        return records_dir
 
     def task_file(self, project_name: str, number: int) -> Path:
         """Return the file of the numbered task of the project, whatever its status.
 
-        Raises PlankitError when the task does not exist, when its number has more than one file, or when the folder
-        with the project's tasks is missing.
+        Raises PlankitError when the task does not exist, when its number has more than one file, or when the
+        project's folder is missing.
         """
         tasks_dir = self.tasks_dir(project_name)
         task_files = sorted(tasks_dir.glob(f"*/{number:04d}-*.md"))
@@ -127,7 +145,7 @@ class Core:
         and a move by `move_task`. Tasks saved at the same moment go by number, the highest first.
         Each task says whether the store has uncommitted changes in it. A file that is not named as a task is left out.
         A task with no heading, or with a file that cannot be read, has its slug as the title.
-        Raises PlankitError when the folder with the project's tasks is missing, or when Git cannot read the store.
+        Raises PlankitError when the project's folder is missing, or when Git cannot read the store.
         """
         tasks_dir = self.tasks_dir(project_name)
         # `--no-optional-locks`: a plain status may take the store's index lock, and a commit of another session then fails.
@@ -167,7 +185,7 @@ class Core:
         status folder, not shown as a new file. The task also says whether the store has uncommitted changes in it, as
         Git sees them at this moment. Raises PlankitError when the task does not exist, when its number has
         more than one file, when the file or its text in the last commit cannot be read, when Git cannot read the
-        store, or when the folder with the project's tasks is missing.
+        store, or when the project's folder is missing.
         """
         tasks_dir = self.tasks_dir(project_name)
         task_file = self.task_file(project_name, number)
@@ -200,19 +218,19 @@ class Core:
         return TaskContent(file=task_file, header=header, body=body, diff=diff, changed=bool(status))
 
     def init_project(self, project_name: str) -> InitReport:
-        """Create the folder for the project's tasks, and the store itself with its parent folders when it is missing.
+        """Create the project's folder in the store, and the store itself with its parent folders when it is missing.
 
-        What exists stays as it is.
+        What exists stays as it is. The folders of the tasks and of the procedures are not created here: see `_records_dir`.
         """
         store_created = not (self.store_dir / ".git").exists()
         if store_created:
             self.store_dir.mkdir(parents=True, exist_ok=True)
             _git("init", "--quiet", cwd=self.store_dir)
-        tasks_dir = self.projects_dir / project_name
-        tasks_dir_created = not tasks_dir.is_dir()
-        if tasks_dir_created:
-            tasks_dir.mkdir(parents=True)
-        return InitReport(tasks_dir=tasks_dir, store_created=store_created, tasks_dir_created=tasks_dir_created)
+        project_dir = self.projects_dir / project_name
+        project_dir_created = not project_dir.is_dir()
+        if project_dir_created:
+            project_dir.mkdir(parents=True)
+        return InitReport(project_dir=project_dir, store_created=store_created, project_dir_created=project_dir_created)
 
     def commit_tasks(self, project_name: str, numbers: Sequence[int], message: str) -> CommitReport | None:
         """Commit the changes in the numbered tasks of the project to the store's history; no other task is touched.
@@ -221,7 +239,7 @@ class Core:
         project's name, the task numbers, and *message*. When the store has a remote, the store's history is then
         pushed to it. A failed push is reported, never raised: the commit stays, and the next push carries it too.
         Returns None when none of the tasks has changed; nothing is pushed then. Raises PlankitError when no number is
-        given, when a task does not exist, or when the folder with the project's tasks is missing.
+        given, when a task does not exist, or when the project's folder is missing.
         """
         tasks_dir = self.tasks_dir(project_name)
         if not numbers:
@@ -232,23 +250,26 @@ class Core:
             if not any(tasks_dir.glob(pattern)):
                 raise PlankitError(f"Task {number} is not in {tasks_dir}.")
             pathspecs.append(f":(glob){pattern}")
-        return self._commit(project_name, numbers, pathspecs, message)
+        return self._commit(project_name, "tasks", numbers, pathspecs, message)
 
-    def _commit(self, project_name: str, numbers: Sequence[int], pathspecs: Sequence[str], message: str) -> CommitReport | None:
-        """Commit the changes at *pathspecs* in the project's folder, and push them; see `commit_tasks`.
+    def _commit(
+        self, project_name: str, records: Records, numbers: Sequence[int], pathspecs: Sequence[str], message: str
+    ) -> CommitReport | None:
+        """Commit the changes at *pathspecs* in the project's tasks or procedures, and push them; see `commit_tasks`.
 
-        Each pathspec is relative to the project's folder and must match a file on disk or in the index: Git refuses
-        one that matches nothing.
+        Each pathspec is relative to the folder of the *records* and must match a file on disk or in the index: Git
+        refuses one that matches nothing. The commit message names the *records* before the *numbers*.
         """
-        tasks_dir = self.tasks_dir(project_name)
+        records_dir = self._records_dir(project_name, records)
         # Git resolves a pathspec from its working folder, so the project's name, which may hold glob characters,
         # stays out of the pattern.
-        _git("add", "--all", "--", *pathspecs, cwd=tasks_dir)
-        if not _git("diff", "--cached", "--name-only", "--", *pathspecs, cwd=tasks_dir):
+        _git("add", "--all", "--", *pathspecs, cwd=records_dir)
+        if not _git("diff", "--cached", "--name-only", "--", *pathspecs, cwd=records_dir):
             return None
-        subject = f"{project_name}: task{'s' if len(numbers) > 1 else ''} {', '.join(map(str, numbers))}: {message}"
+        word = records if len(numbers) > 1 else records.removesuffix("s")
+        subject = f"{project_name}: {word} {', '.join(map(str, numbers))}: {message}"
         # The paths keep changes that another session or project has staged out of this commit.
-        summary = _git("commit", "--message", subject, "--", *pathspecs, cwd=tasks_dir).strip()
+        summary = _git("commit", "--message", subject, "--", *pathspecs, cwd=records_dir).strip()
         push_error = None
         if _git("remote", cwd=self.store_dir):
             try:
@@ -279,7 +300,7 @@ class Core:
         its number has more than one file, when the move is not in `ALLOWED_MOVES`, when a reason is given for a move to
         another status than `paused` or is more than one line, when the task's file cannot be moved, read, or written, when a
         task without a header moves to `done` or `cancelled` or is paused with a reason, when the commit fails, or when
-        the folder with the project's tasks is missing.
+        the project's folder is missing.
         """
         tasks_dir = self.tasks_dir(project_name)
         pattern = f"*/{number:04d}-*.md"
@@ -379,7 +400,7 @@ class Core:
         the same moment get different numbers. The file holds only the header with today's date. Nothing is committed,
         and nothing is written in the store's `.git` folder. Raises PlankitError when *slug* is not lowercase words or
         digits joined by hyphens, when Git cannot read the store, when a file or folder cannot be written, or when the
-        folder with the project's tasks is missing.
+        project's folder is missing.
         """
         tasks_dir = self.tasks_dir(project_name)
         if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", slug):
@@ -392,7 +413,7 @@ class Core:
     def _create_task_file(self, tasks_dir: Path, project_name: str, slug: str, *, inbox: bool) -> Path:
         """Reserve the next free number and create the task file under it; see `create_task`. OSError is left to the caller."""
         # A reservation is a file named by the number alone, so one call at a time holds a number, whatever the slugs.
-        reservations_dir = self._reservations_dir(project_name)
+        reservations_dir = self._reservations_dir(project_name, "tasks")
         reservations_dir.mkdir(parents=True, exist_ok=True)
         while True:
             taken = [int(match[1]) for path in tasks_dir.glob("*/*.md") if (match := re.match(r"(\d+)-", path.name))]
@@ -429,8 +450,8 @@ class Core:
         committed. Both commits are pushed as `commit_tasks` does it. When the commit of the deletion fails, the finding
         is put back; the commit of the text stays. The `inbox` folder is removed when it is left empty. Raises
         PlankitError when the finding does not exist, when the number is a task outside the inbox, when the file cannot
-        be read or deleted, when its number cannot be reserved, when a commit fails, or when the folder with the
-        project's tasks is missing.
+        be read or deleted, when its number cannot be reserved, when a commit fails, or when the project's
+        folder is missing.
         """
         tasks_dir = self.tasks_dir(project_name)
         finding_file = self.task_file(project_name, number)
@@ -447,13 +468,13 @@ class Core:
         try:
             # The finding's text as it is now goes into the history first, so a deletion by mistake can be undone. The
             # report of this commit is dropped: a push that failed here is made by the push of the deletion.
-            self._commit(project_name, [number], [pattern], "saved before deletion")
+            self._commit(project_name, "tasks", [number], [pattern], "saved before deletion")
         except PlankitError:
             _git("reset", "--quiet", "--", pattern, cwd=tasks_dir)
             raise
         # While the file is gone and its deletion is not committed yet, only this reservation tells `create_task` that
         # the number is taken. Without it, another session could take the number, and the commit below would hold its task.
-        reservations_dir = self._reservations_dir(project_name)
+        reservations_dir = self._reservations_dir(project_name, "tasks")
         reservation = reservations_dir / str(number)
         try:
             reservations_dir.mkdir(parents=True, exist_ok=True)
@@ -466,7 +487,7 @@ class Core:
             except OSError as e:
                 raise PlankitError(f"{finding_file}: {e}") from e
             try:
-                return self._commit(project_name, [number], [pattern], "inbox -> deleted")
+                return self._commit(project_name, "tasks", [number], [pattern], "inbox -> deleted")
             except PlankitError:
                 finding_file.parent.mkdir(exist_ok=True)
                 finding_file.write_bytes(finding_text)
@@ -477,6 +498,74 @@ class Core:
             # `rmdir` refuses a folder that holds any file; the deletion does not depend on the removal.
             with contextlib.suppress(OSError):
                 finding_file.parent.rmdir()
+
+    def procedure_file(self, project_name: str, number: int) -> Path:
+        """Return the file of the numbered procedure of the project.
+
+        Raises PlankitError when the procedure does not exist, when its number has more than one file, or when the
+        project's folder is missing.
+        """
+        procedures_dir = self.procedures_dir(project_name)
+        procedure_files = sorted(procedures_dir.glob(f"{number:04d}-*.md"))
+        if not procedure_files:
+            raise PlankitError(f"Procedure {number} is not in {procedures_dir}.")
+        if len(procedure_files) > 1:
+            raise PlankitError(
+                f"Procedure {number} has more than one file: {', '.join(map(str, procedure_files))}. Leave one of them."
+            )
+        return procedure_files[0]
+
+    def create_procedure(self, project_name: str, slug: str) -> Path:
+        """Create an empty procedure file for the project under the next free number, and return its path.
+
+        The number is the highest number among the project's procedures, plus one. The procedures are counted apart
+        from the tasks, so a procedure and a task may have the same number. Calls that run at the same moment get
+        different numbers. Nothing is committed, and nothing is written in the store's `.git` folder. Raises
+        PlankitError when *slug* is not lowercase words or digits joined by hyphens, when a file or folder cannot be
+        written, or when the project's folder is missing.
+        """
+        procedures_dir = self.procedures_dir(project_name)
+        if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", slug):
+            raise PlankitError(f"The slug must be lowercase words joined by hyphens, such as `study-other-tools`, not `{slug}`.")
+        reservations_dir = self._reservations_dir(project_name, "procedures")
+        try:
+            reservations_dir.mkdir(parents=True, exist_ok=True)
+            while True:
+                taken = [int(match[1]) for path in procedures_dir.glob("*.md") if (match := re.match(r"(\d+)-", path.name))]
+                # A reservation that a killed call left behind counts as taken: its number is skipped and blocks nothing.
+                taken += [int(path.name) for path in reservations_dir.iterdir()]
+                number = max(taken, default=0) + 1
+                # A reservation is a file named by the number alone, so one call at a time holds a number, whatever the slugs.
+                reservation = reservations_dir / str(number)
+                try:
+                    reservation.touch(exist_ok=False)
+                except FileExistsError:
+                    continue
+                try:
+                    # Another call may have created this procedure and dropped its reservation after the numbers were read.
+                    if any(procedures_dir.glob(f"{number:04d}-*.md")):
+                        continue
+                    procedure_file = procedures_dir / f"{number:04d}-{slug}.md"
+                    procedure_file.touch(exist_ok=False)
+                    return procedure_file
+                finally:
+                    reservation.unlink()
+        except OSError as e:  # str(e) names the file or folder that failed
+            raise PlankitError(str(e)) from e
+
+    def commit_procedures(self, project_name: str, numbers: Sequence[int], message: str) -> CommitReport | None:
+        """Commit the changes in the numbered procedures of the project to the store's history; nothing else is touched.
+
+        The commit message is the project's name, the procedure numbers, and *message*. The commit is pushed as
+        `commit_tasks` does it. Returns None when none of the procedures has changed; nothing is pushed then. Raises
+        PlankitError when no number is given, when a procedure does not exist, when its number has more than one file,
+        or when the project's folder is missing.
+        """
+        if not numbers:
+            raise PlankitError("Give the numbers of the procedures to commit.")
+        # `literal`: the name of a file that the user renamed by hand may hold glob characters.
+        pathspecs = [f":(literal){self.procedure_file(project_name, number).name}" for number in numbers]
+        return self._commit(project_name, "procedures", numbers, pathspecs, message)
 
     def tags(self) -> dict[str, str]:
         """Return the tags an agent may put on a task, each with the description that tells when it fits.
@@ -577,13 +666,15 @@ class Core:
         record.write_text("")
         return f"{number_text}: {heading}"
 
-    def _reservations_dir(self, project_name: str) -> Path:
-        """Return the folder where `create_task` and `delete_finding` hold the numbers of the project they work on.
+    def _reservations_dir(self, project_name: str, records: Records) -> Path:
+        """Return the folder where the numbers of the project's tasks, or of its procedures, are held while a call works on them.
 
+        `create_task` and `delete_finding` hold the numbers of tasks, and `create_procedure` those of procedures. The
+        two have folders of their own: a task and a procedure may have the same number.
         It is outside `.git`: a sandbox such as Codex's keeps `.git` read-only also in a writable store. plankit never
         commits the folder; while it holds a file, the store's Git status shows it unless the store ignores it.
         """
-        return self.store_dir / ".numbers" / project_name
+        return self.store_dir / ".numbers" / project_name / records
 
     def _session_record(self, session_id: str) -> Path:
         """Return the file that holds the task of an agent session; raises PlankitError when *session_id* cannot be a file name.
