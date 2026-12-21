@@ -398,6 +398,9 @@ that comes up, judge whether it is worth settling now.
   code for what it touches.
 - Find out yourself what the code, the docs, or a run can tell you. Ask
   the user only what is theirs to decide.
+- Think through the user's ideas with them. When you see a flaw
+  or a better way, explain why. Record only what the user has
+  clearly decided. When in doubt, keep discussing it.
 - Judge each question that comes up, as "First version first" says. Ask
   in chat, one at a time, a question that other questions depend on.
   Write the rest of what must be answered now into Open questions, and
