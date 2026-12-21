@@ -156,7 +156,7 @@ After a review of the text:
 - In the rest of the task, edit yourself only where the meaning stays the
   same: a typo, a wrong name, simpler words, a cut of text that repeats.
 - A change of meaning there is a proposal to the user. Make one only when
-  you are sure the task needs it before approval.
+  the user's answer changes what will be built.
 - Write a shorter wording of the title, the first paragraph, or a
   decision into the task yourself, without a question to the user, when
   you are sure that it loses nothing: no knowledge, idea, or meaning,
