@@ -144,6 +144,12 @@ needed, in this order.
   of your proposal counts when the user accepts the proposal, unless they
   reject the reason or give another one: then keep theirs, if any. When
   none was stated, write none, and never invent one.
+  Start each decision with a label in bold, `**D1.**`, `**D2.**`, and so
+  on: the user names a decision by it, as in "drop D3". A label never
+  changes, and a new decision takes the highest label of the list plus
+  one, wherever it stands. So never renumber, also when the list has gaps
+  or its labels stand out of order: "D3" in the chat would then name
+  another decision, and nobody would notice.
 - **Open questions**: only what the user must answer now. Each one has a
   label, `Q1`, `Q2`, and so on, and your proposed answer. See "Asking
   questions".

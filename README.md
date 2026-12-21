@@ -87,6 +87,13 @@ decisions and steps, and it keeps the outcome. It holds only what you
 must agree to. You read all of it, and that is how you control the work.
 The agent decides the details while it works.
 
+Each decision of a task has a label, `D1`, `D2`, and so on, so you can
+say "drop D3". A label never changes: a new decision takes the highest
+number plus one, wherever it stands in the list, and nothing is
+renumbered when a decision is removed. So a task may show
+`D1, D2, D6, D3`. Renumbering would make "D3" in the chat name another
+decision, and nobody would notice.
+
 The folder is the task's status:
 
 | Folder       | Meaning                                                     |
