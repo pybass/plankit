@@ -142,11 +142,12 @@ second prompt.
 
 A finding about the reason of a decision has its own rule, in both
 reviews, and the other rules for findings do not apply to it. Check it
-yourself, in the code or by its argument. When the error is real, always
-make it a proposal, even if it does no harm now, could wait, or leaves
-the decision right: without its reason, the whole task may be pointless.
-Say whether the decision still holds, and change neither the decision nor
-its reason before the user answers.
+yourself, in the code or by its argument. When the error is real,
+ask whether a true reason still supports the decision. When one does,
+write it into the task yourself, in place of the wrong one, and do not
+ask the user. When none does, make it a proposal: without a reason, the
+decision or the whole task may be pointless. Then change neither the
+decision nor its reason before the user answers.
 
 After a review of the text:
 
@@ -155,15 +156,20 @@ After a review of the text:
   never holds a decision.
 - In the rest of the task, edit yourself only where the meaning stays the
   same: a typo, a wrong name, simpler words, a cut of text that repeats.
-- A change of meaning there is a proposal to the user. Make one only when
-  the user's answer changes what will be built.
+- Drop a change of meaning there that changes nothing that will be
+  built.
+- When it changes what will be built and one answer is clearly right,
+  write it into the task yourself: the user reads the task before the
+  approval. It is a proposal to the user only when there is a real
+  choice, where each answer has a cost, or when the answer goes against
+  a decision of the task.
 - Write a shorter wording of the title, the first paragraph, or a
   decision into the task yourself, without a question to the user, when
   you are sure that it loses nothing: no knowledge, idea, or meaning,
   and no reason, condition, or exception. When you are not sure, keep
   the task's wording. Of two wordings for one text, take the shorter one
-  that loses nothing. A decision with a confirmed error in its reason
-  stays as it is until the user answers.
+  that loses nothing. A decision whose reason is a proposal stays as
+  it is until the user answers.
 
 After a review of the work:
 
@@ -177,14 +183,19 @@ After a review of the work:
   only Notes for agents name is not said. Add the choice to
   "Decided without you". A choice that the project's rules let only the
   user make, such as a new dependency, is a proposal.
-- A finding that changes a decision, or needs a choice that the task did
-  not make, is a proposal to the user. Make one only when you are sure
+- A finding that needs a choice that the task did not make is yours when
+  one answer is clearly right: make the choice, and add it to "Decided
+  without you".
+- A finding that changes a decision, or needs a choice where each answer
+  has a cost, is a proposal to the user. Make one only when you are sure
   the work needs it before the task is called done.
 - A finding that is true but can wait goes to the task's Later.
 
 The reply, in the language of the chat:
 
 - One line: the reviewers that ran, and each one that failed.
+- After a review of the text: one line for each change of meaning that
+  you wrote into the task yourself.
 - After a review of the work: two or three plain sentences on what you
   fixed, and each choice you added to "Decided without you".
 - The proposals, with labels `P1`, `P2`, and so on. Tell each one in
