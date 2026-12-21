@@ -16,8 +16,8 @@ The rules that guide a change to the code. What plankit does is in the
 ## Core
 
 - One `Core` class holds every operation. It has no data-access layer
-  and no feature services: the tasks and the procedures are small, and
-  they share the store and its commits.
+  and no feature services: the tasks, the procedures, and the rejected
+  ideas are small, and they share the store and its commits.
 - `Core` is built from the store's folder. `core` picks that folder for
   the user: the one that `PLANKIT_DIR` names, or `~/.plankit`. A client
   never picks it, so all clients work with the same store.

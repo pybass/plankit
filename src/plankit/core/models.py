@@ -15,10 +15,10 @@ type Status = Literal["inbox", "new", "planning", "approved", "doing", "paused",
 # How the work on a closed task ended, as the `result` line of its header says: the user accepted the result, or the user
 # dropped the task.
 type Result = Literal["done", "dropped"]
-# The two kinds of records that a project has in the store: the name of the folder that holds them.
+# The two kinds of records that a project keeps in a folder of their own in the store: the name of that folder.
 type Records = Literal["tasks", "procedures"]
 # A part of the skill kept apart from its main text: an agent reads it only when it needs it.
-type SkillPart = Literal["review", "procedure"]
+type SkillPart = Literal["review", "procedure", "rejected"]
 
 
 @dataclass(frozen=True, slots=True)

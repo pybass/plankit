@@ -1,0 +1,27 @@
+# ruff: noqa: T201  # a command reports by printing
+from pathlib import Path
+from typing import Annotated
+
+from cyclopts import Parameter
+
+from plankit.cli import output, params
+
+
+def run(*, message: Annotated[str, Parameter(alias="-m")], core: params.InjectedCore) -> None:
+    """Commit this project's rejected ideas to the history of the task store: the whole file, also another session's entry.
+
+    The commit is pushed like one of `plankit commit`.
+
+    Parameters
+    ----------
+    message
+        What changed, in a few words.
+    core
+        Injected by the launcher.
+
+    """
+    report = core.commit_rejected(core.project_name_at(Path.cwd()), message)
+    if report is None:
+        print("Nothing to commit")
+        return
+    output.print_commit(report)

@@ -20,8 +20,9 @@ zed -e . "$(dirname "$(plankit path)")"
 ```
 
 `plankit path` prints the folder of the tasks. `dirname` gives the
-folder that holds it, where the procedures are too. The project's window
-now holds two folders: the project, and its tasks and procedures.
+folder that holds it, where the procedures and the rejected ideas are
+too. The project's window now holds two folders: the project, and its
+records in the store.
 When the project is not open in Zed, the command opens one window with
 both folders. Zed keeps both folders in the window after a restart.
 
@@ -222,7 +223,8 @@ without your approval.
 ### The trap: commands that commit
 
 Every commit, made by `plankit commit`, `plankit move`,
-`plankit delete`, or `plankit procedure commit`, writes inside the
+`plankit delete`, `plankit procedure commit`, or
+`plankit rejected commit`, writes inside the
 store's `.git` folder. The sandbox
 keeps a `.git` folder read-only, also in a folder that you made
 writable, so these commands fail inside it. Codex has to run them

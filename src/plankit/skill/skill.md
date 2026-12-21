@@ -36,8 +36,9 @@ the user decides. So commit a task only on the user's word.
 `plankit move` commits a change of status itself: see "Status". Commit
 only in these two cases:
 
-- The user says "commit". Commit the tasks and the procedures this
-  session changed. See "Procedures".
+- The user says "commit". Commit the tasks, the procedures, and the
+  rejected ideas that this session changed. See "Procedures" and
+  "Rejected ideas".
 - The user asks for a review of a task in `planning/`. The request is
   the user's word for a commit of that task: commit it before the review
   starts. See "Review of a task".
@@ -232,8 +233,6 @@ Allowed moves, and who decides:
 
 - `inbox -> new`: only on the user's explicit word, such as "42 to
   new". The finding becomes a task.
-- `inbox -> closed` as `dropped`: only on the user's explicit word. See
-  "Dropping a task".
 - `new -> planning`: the user asks to plan the task, or to record a
   decision or a question in it.
 - `planning -> approved`: only on the user's explicit approval, and only
@@ -356,15 +355,15 @@ with `plankit new --inbox <slug>`. Never put what the user did not ask
 for into `new/`.
 
 - Say what is wrong, where in the code, and why it is not fixed now.
-- Read the unfinished tasks and the findings in `inbox/` first. Do not
-  file what one of them covers.
+- Read the unfinished tasks, the findings in `inbox/`, and the rejected
+  ideas first. Do not file what one of them covers.
 - Do not file style remarks or anything you can fix in the current work.
 - Name each finding in the chat when you file it, and again in your
   final report: `finding 23 in the inbox: title`.
 
 The user reads the inbox when it suits them, and decides for each
-finding: it moves to `new/`, it is closed as `dropped` with a reason,
-or it is deleted. See "Status".
+finding: it moves to `new/`, it becomes a rejected idea, or it is
+deleted. See "Status" and "Rejected ideas".
 
 ## First version first
 
@@ -532,11 +531,29 @@ fits both, ask which one they mean.
 
 ## Dropping a task
 
-When the user decides not to do a task, or rejects a finding, write the
-reason in Outcome, and close the task as dropped:
-`plankit move 18 closed --result dropped`. Keep the rest of the body. Show the reason
-you wrote in your reply: the task is committed at once, so the user does
+When the user decides not to do a task, write the reason in Outcome,
+and close the task as dropped: `plankit move 18 closed --result dropped`.
+Keep the rest of the body. Show the reason you wrote in your reply: the task is committed at once, so the user does
 not read it in the store first.
+
+## Rejected ideas
+
+The store also keeps the project's rejected ideas: anything that the
+project does not want, each with the reason. `plankit rejected path`
+prints their file, which is missing while the project has none. A search
+of `<tasks>` does not reach it. Read the whole file before you add a
+task, file a finding, plan a task, design anything, or run a procedure.
+They are private, as the tasks are.
+
+- Do not propose, or file as a finding, what an entry covers.
+- When the user asks for a task that an entry covers, name the entry and
+  ask whether to add the task anyway.
+- An entry may be stale or wrong. When you think that the right thing to
+  do goes against one, tell the user, who changes it, removes it, or
+  keeps it.
+
+Before you write, change, or commit an entry, or turn a finding into
+one, run `plankit skill show rejected` and read all that it prints.
 
 ## Procedures
 

@@ -71,6 +71,8 @@ Run a procedure only when the user asks, as in "run procedure 1".
 
 - Read the whole file before you start. Follow the instruction and the
   notes.
+- Read the project's rejected ideas too, as the skill says: a procedure
+  that looks for ideas would bring a rejected one again.
 - A run leaves no record in the procedure. Its result is an edit in the
   project or a task, each under its usual rules.
 - Change the instruction only when the user agrees: propose the change,
@@ -83,6 +85,8 @@ Run a procedure only when the user asks, as in "run procedure 1".
 - Write a note when the user says so, as in "we do not want this, save
   it to the notes". Keep the reason with it when the user gave one, and
   never invent one.
+- "Save it to rejected" is no note: it makes a rejected idea of the
+  project. See `plankit skill show rejected`.
 - A bare "no" may mean "not now". It is no note, and you do not ask about
   it.
 - At the end of the run, propose your own notes once, in one list. Write

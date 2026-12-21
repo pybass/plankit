@@ -30,7 +30,7 @@ from plankit.core.models import (
 # The statuses a task may move to from each status. Keyed by `str`: the current status is read from a folder's name.
 # A move to `closed` or out of it depends on the task's result too: see `Core.move_task`.
 ALLOWED_MOVES: dict[str, tuple[Status, ...]] = {
-    "inbox": ("new", "closed"),
+    "inbox": ("new",),
     "new": ("planning", "doing", "paused", "closed"),
     "planning": ("approved", "new", "paused", "closed"),
     "approved": ("doing", "planning", "closed"),
@@ -51,8 +51,9 @@ SYSTEM_TAGS = {
 class Core:
     """The application without an interface: owns the task store and every operation on it.
 
-    The store is one Git repository with the tasks and the procedures of all projects, one folder per project under
-    `projects/`: its tasks are in the `tasks` folder there, and its procedures in `procedures`.
+    The store is one Git repository with the tasks, the procedures, and the rejected ideas of all projects, one folder
+    per project under `projects/`: its tasks are in the `tasks` folder there, its procedures in `procedures`, and its
+    rejected ideas in `rejected.md`.
     Clients call these methods and show PlankitError messages to the user. Building a Core reads the store's config
     file and changes nothing on disk; it raises PlankitError when the file has a mistake, so no operation runs with
     settings the user did not mean.
@@ -98,13 +99,18 @@ class Core:
         """Return the folder with the project's procedures; `_records_dir` says when it is created and what is raised."""
         return self._records_dir(project_name, "procedures")
 
-    def _records_dir(self, project_name: str, records: Records) -> Path:
-        """Return the folder of the project's tasks or of its procedures, inside the project's folder in the store.
+    def rejected_file(self, project_name: str) -> Path:
+        """Return the file with the project's rejected ideas: anything that the project does not want, with reasons.
 
-        The folder is created when it is missing: Git keeps no empty folder, so a store that came from `git clone`
-        lacks it for a project without such records. The project's folder is never created here: a renamed project
-        must not quietly get an empty set of tasks. Raises PlankitError when the project's folder is missing, or when
-        the folder of the records cannot be created.
+        The file is missing while the project has no rejected idea: an agent creates it with the first one. Raises
+        PlankitError when the project's folder is missing.
+        """
+        return self._project_dir(project_name) / "rejected.md"
+
+    def _project_dir(self, project_name: str) -> Path:
+        """Return the project's folder in the store; raises PlankitError when it is missing.
+
+        The folder is never created here: a renamed project must not quietly get an empty set of tasks.
         """
         project_dir = self.projects_dir / project_name
         if not project_dir.is_dir():
@@ -112,7 +118,16 @@ class Core:
                 f"{project_dir} does not exist. Run `plankit init` in a new project; "
                 f"after the project was renamed, rename its old folder in {self.projects_dir}."
             )
-        records_dir = project_dir / records
+        return project_dir
+
+    def _records_dir(self, project_name: str, records: Records) -> Path:
+        """Return the folder of the project's tasks or of its procedures, inside the project's folder in the store.
+
+        The folder is created when it is missing: Git keeps no empty folder, so a store that came from `git clone`
+        lacks it for a project without such records. Raises PlankitError when the project's folder is missing, or when
+        the folder of the records cannot be created.
+        """
+        records_dir = self._project_dir(project_name) / records
         try:
             records_dir.mkdir(exist_ok=True)
         except OSError as e:
@@ -263,19 +278,27 @@ class Core:
     ) -> CommitReport | None:
         """Commit the changes at *pathspecs* in the project's tasks or procedures, and push them; see `commit_tasks`.
 
-        Each pathspec is relative to the folder of the *records* and must match a file on disk or in the index: Git
-        refuses one that matches nothing. The commit message names the *records* before the *numbers*.
+        Each pathspec is relative to the folder of the *records*. The commit message names the *records* before the
+        *numbers*.
         """
         records_dir = self._records_dir(project_name, records)
         # Git resolves a pathspec from its working folder, so the project's name, which may hold glob characters,
         # stays out of the pattern.
         _git("add", "--all", "--", *pathspecs, cwd=records_dir)
-        if not _git("diff", "--cached", "--name-only", "--", *pathspecs, cwd=records_dir):
-            return None
         word = records if len(numbers) > 1 else records.removesuffix("s")
         subject = f"{project_name}: {word} {', '.join(map(str, numbers))}: {message}"
+        return self._commit_paths(records_dir, pathspecs, subject)
+
+    def _commit_paths(self, folder: Path, pathspecs: Sequence[str], subject: str) -> CommitReport | None:
+        """Commit the staged changes at *pathspecs* with *subject* as the message, and push them; see `commit_tasks`.
+
+        Each pathspec is relative to *folder*, a folder in the store. The caller stages the changes. Returns None when
+        nothing at the pathspecs is staged.
+        """
+        if not _git("diff", "--cached", "--name-only", "--", *pathspecs, cwd=folder):
+            return None
         # The paths keep changes that another session or project has staged out of this commit.
-        summary = _git("commit", "--message", subject, "--", *pathspecs, cwd=records_dir).strip()
+        summary = _git("commit", "--message", subject, "--", *pathspecs, cwd=folder).strip()
         push_error = None
         if _git("remote", cwd=self.store_dir):
             try:
@@ -293,8 +316,9 @@ class Core:
         A move from `planning` to `approved` is refused while the task has open questions. A move to `paused` with a
         *reason* writes it as the `paused` line, the last line of the task's header, in place of an older one; a
         reason that is empty after its spaces are stripped is no reason.
-        A move to `closed` needs a *result*. `dropped` closes a task from any status, and `done` only from `doing`: a
-        task that was not in work has no result to accept. The move writes `closed` with today's date and `result` as
+        A move to `closed` needs a *result*. `dropped` closes a task from any status but `inbox`, and `done` only from
+        `doing`: a task that was not in work has no result to accept. A finding is never closed: it becomes a task, a
+        rejected idea, or it is deleted. The move writes `closed` with today's date and `result` as
         the last lines of the task's header, and a move out of `closed` removes both. A task closed as `done` returns
         only to `doing`, and one closed as `dropped` only to `new`, so a dropped task does not reach `doing` past the
         user's approval. A move out of `paused` removes the `paused` line, the reason of the pause.
@@ -606,6 +630,21 @@ class Core:
         # `literal`: the name of a file that the user renamed by hand may hold glob characters.
         pathspecs = [f":(literal){self.procedure_file(project_name, number).name}" for number in numbers]
         return self._commit(project_name, "procedures", numbers, pathspecs, message)
+
+    def commit_rejected(self, project_name: str, message: str) -> CommitReport | None:
+        """Commit the project's rejected ideas to the store's history: the whole file, also an entry of another session.
+
+        The commit message is the project's name, `rejected ideas`, and *message*. The commit is pushed as
+        `commit_tasks` does it. Returns None when the file has not changed, also when the project never had one;
+        nothing is pushed then. Raises PlankitError when the project's folder is missing.
+        """
+        rejected_file = self.rejected_file(project_name)
+        pathspec = f":(literal){rejected_file.name}"
+        # `git add` fails on a pathspec that matches nothing on disk or in the index: a file that never existed, or one
+        # whose deletion is staged already, by a commit that failed after it.
+        if rejected_file.exists() or _git("ls-files", "--", pathspec, cwd=rejected_file.parent):
+            _git("add", "--all", "--", pathspec, cwd=rejected_file.parent)
+        return self._commit_paths(rejected_file.parent, [pathspec], f"{project_name}: rejected ideas: {message}")
 
     def tags(self) -> dict[str, str]:
         """Return the tags an agent may put on a task, each with the description that tells when it fits.

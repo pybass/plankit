@@ -8,14 +8,14 @@ from plankit.core.models import Result, Status
 def run(task: int, status: Status, *, result: Result | None = None, core: params.InjectedCore) -> None:
     """Move a task of this project to another status, and print its new path.
 
-    A move that is not allowed is refused, and the error names the allowed ones. A task with open questions cannot
-    move from `planning` to `approved`. A move to `closed` needs `--result`: `dropped` closes a task from any status,
-    and `done` only from `doing`. It writes `closed` with today's date and `result` into the task's header, and a move
-    back removes both. A task closed as `done` returns only to `doing`, and one closed as `dropped` only to `new`. A
-    move out of `paused` removes the `paused` line, the reason of the pause, from the header. A move to `approved`,
-    `paused`, or `closed`, and a move to `new` from `planning` or `inbox`, is committed at once, with the task's uncommitted
-    text. Any other move is committed only when the task has no uncommitted change. A commit is pushed like one of
-    `plankit commit`. Each status folder that is empty after the move is removed.
+    A move that is not allowed is refused, and the error names the allowed ones. A task with open questions cannot move
+    from `planning` to `approved`. A move to `closed` needs `--result`: `dropped` closes a task from any status but
+    `inbox`, and `done` only from `doing`. It writes `closed` with today's date and `result` into the task's header, and
+    a move back removes both. A task closed as `done` returns only to `doing`, and one closed as `dropped` only to
+    `new`. A move out of `paused` removes the `paused` line, the reason of the pause, from the header. A move to
+    `approved`, `paused`, or `closed`, and a move to `new` from `planning` or `inbox`, is committed at once, with the
+    task's uncommitted text. Any other move is committed only when the task has no uncommitted change. A commit is
+    pushed like one of `plankit commit`. Each status folder that is empty after the move is removed.
 
     Parameters
     ----------

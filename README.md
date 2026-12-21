@@ -8,8 +8,9 @@ creates the tasks, moves them between statuses, and keeps their history.
 A skill teaches the agents to work with them, and a [TUI](#tui) shows
 them in the terminal.
 
-plankit also keeps [procedures](#procedures): private instructions for
-jobs that you run many times.
+plankit also keeps [procedures](#procedures), private instructions for
+jobs that you run many times, and [rejected ideas](#rejected-ideas), the
+things that a project does not want.
 
 plankit is in alpha until version 0.1. Anything may change between two
 versions: the commands, the skill, and the layout of the store. After an
@@ -44,6 +45,8 @@ mistakes.
 11. Read the tasks of every project in the terminal, without an editor.
 12. Keep a private instruction for a job that you run many times, and
     tell an agent to run it.
+13. Keep a private list of what a project does not want, so that agents
+    do not propose it again.
 
 plankit is optional. Use a task when it helps, and work without one when
 it does not.
@@ -53,7 +56,8 @@ it does not.
 - Every task is a plain Markdown file.
 - The files live in one store outside the projects. Each project has a
   folder there, `~/.plankit/projects/<project>/`, with its tasks in
-  `tasks/` and its [procedures](#procedures) in `procedures/`. The
+  `tasks/`, its [procedures](#procedures) in `procedures/`, and its
+  [rejected ideas](#rejected-ideas) in `rejected.md`. The
   project itself holds no tasks, and the tasks survive when it is
   deleted.
 - To keep the store in another place, set `PLANKIT_DIR` to an absolute
@@ -66,7 +70,8 @@ it does not.
   all projects, and plain Git commands in `~/.plankit` show it.
 - Several agent sessions may work on different tasks of one project at
   the same time. A commit takes only the tasks it names, so one session
-  never commits the work of another.
+  never commits another's task. The [rejected ideas](#rejected-ideas) are
+  one file, and its commit takes all of it.
 - Agents search the tasks with `rg` and `fd`. A search of the project
   does not reach them: an agent asks `plankit path` for the folder.
 - Nothing is deleted, except a finding that you tell an agent to delete,
@@ -121,14 +126,17 @@ An agent that notices a problem during other work writes it into
 `inbox/`, as a finding, and names it in the chat. A finding is not a
 task yet: agents do not plan or carry it out. You read the inbox when it
 suits you, and decide for each finding. Tell an agent, for example "42
-to new", and the finding becomes task 42. Or it is closed as dropped,
-with a reason. Or it
-is deleted: it leaves the folder, and only the store's history keeps it. A finding takes its number from the same sequence
-as the tasks, and the number of a deleted finding is never given again.
+to new", and the finding becomes task 42. Or it becomes a
+[rejected idea](#rejected-ideas), with a reason, and the finding is
+deleted. Or it is deleted: it leaves the folder, and only the store's
+history keeps it. A finding takes its number from the same sequence as
+the tasks, and the number of a deleted finding is never given again.
 Only what you ask for goes straight to `new/`.
 
 An agent does not look through the closed tasks before it files a
-finding. So it may file again a problem that you dropped.
+finding. So it may file again a problem that you dropped. A problem
+that you never want to see again belongs in the
+[rejected ideas](#rejected-ideas).
 
 A good task that you cannot or do not want to do now goes to `paused/`.
 It leaves your way: the TUI folds the group. It keeps all its text, so
@@ -169,8 +177,8 @@ when the task leaves `paused/`.
 
 Moves between statuses:
 
-- `inbox -> new`, `inbox -> closed` as dropped: you accept or drop a
-  finding. Only you decide.
+- `inbox -> new`: you accept a finding. Only you decide. A finding is
+  never closed: you accept it, make it a rejected idea, or delete it.
 - `new -> planning`: you ask an agent to plan the task.
 - `planning -> approved`: you approve the task. Only you can. A task
   with open questions cannot be approved: answer them first.
@@ -252,8 +260,10 @@ agree.
 The notes for agents hold what is worth keeping from a run and does not
 fit the instruction, often an idea that you do not want. An agent writes
 a note when you say so: "we do not want this, save it to the notes". A
-bare "no" may mean "not now", so the agent saves nothing. At the end of
-a run the agent proposes its own notes once. An agent follows the notes
+bare "no" may mean "not now", so the agent saves nothing. "Save it to
+rejected" makes a [rejected idea](#rejected-ideas) of the project, not a
+note of this procedure. At the end of a run the agent proposes its own
+notes once. An agent follows the notes
 in every run. When it thinks a note is wrong, it says so and asks you.
 
 A run leaves no record in the procedure. Its result is an edit in the
@@ -262,6 +272,42 @@ as a task does.
 
 The [TUI](#tui) does not show the procedures yet. Read them in your
 editor.
+
+## Rejected ideas
+
+A rejected idea is anything that the project does not want, with the
+reason: a feature, a change, a fix, a way of working. The list keeps
+agents from proposing it, or filing it as a finding, again. It is
+private, for a project that does not want such a list in its public
+docs. A state that is only for now, such as "no tests yet", is no
+rejected idea.
+
+All rejected ideas of a project are in one file, `rejected.md` in the
+project's folder in the store. An entry is one list item: its number and
+title in bold, then the reason.
+
+```markdown
+- **7. A `plankit list` command.** `rg` and the TUI already show the list.
+```
+
+You name an entry as "rejected 7". An agent writes an entry only when
+you say so: "we do not want this, save it to rejected". A bare "no" may
+mean "not now", so the agent saves nothing. Every entry has a reason,
+also "I want it so", and the agent asks for it when you name none. A
+finding becomes a rejected idea the same way, as in "42 to rejected":
+the agent writes the entry and deletes the finding. The deletion is
+committed at once, and the entry waits for your "commit".
+
+An agent reads the list before it adds a task, files a finding, plans a
+task, designs a change, or runs a procedure. It does not propose what an
+entry covers, and when you ask for a task that an entry covers, it names
+the entry and asks you. An entry may be stale or wrong: when an agent
+thinks so, it tells you, and you change the entry, remove it, or keep
+it.
+
+A new or changed entry waits for your "commit", as a task does. The
+commit takes the whole file. The [TUI](#tui) does not show the rejected
+ideas yet. Read them in your editor.
 
 ## Install
 
@@ -295,87 +341,6 @@ your own file, a link, or the stub of another version, the command stops
 and names what it found. To replace it, run the command again with
 `--force`. A folder is then removed with all its files.
 
-### Upgrade to 0.0.10
-
-Version 0.0.10 has one status, `closed`, in place of `done` and
-`cancelled`. A closed task has a `result` line in its header: `done` or
-`dropped`.
-
-- Change your store by hand before you or an agent run a command of
-  the new version: until then it does not list the tasks in `done/` and
-  `cancelled/`, and it refuses to move them. In the `tasks` folder of
-  each project, write the `result` line at the end of the header of
-  each task in `done/` and `cancelled/`, and move the tasks to a new
-  `closed` folder. Leave out a folder that the project does not have.
-  For a project with the name `shop`:
-
-  ```
-  cd ~/.plankit/projects/shop/tasks
-  perl -0pi -e 's/\n---\n/\nresult: done\n---\n/' done/*.md
-  perl -0pi -e 's/\n---\n/\nresult: dropped\n---\n/' cancelled/*.md
-  mkdir closed
-  mv done/*.md cancelled/*.md closed
-  rmdir done cancelled
-  ```
-
-  Then commit the change. The commit takes every uncommitted change in
-  the tasks and the procedures of all projects:
-
-  ```
-  git -C ~/.plankit add --all projects
-  git -C ~/.plankit commit -m "move the closed tasks into closed folders"
-  ```
-
-- The stub of the skill did not change: do not install the skill again.
-- A key of your terminal, a script, or your own notes may name `done`
-  or `cancelled` as a status. `plankit move 18 done` is now
-  `plankit move 18 closed --result done`.
-
-### Upgrade to 0.0.9
-
-Version 0.0.9 adds [procedures](#procedures). It keeps the tasks of a
-project in a `tasks` folder inside the project's folder in the store.
-
-- Change your store by hand before you or an agent run a command of
-  the new version: until then it finds no tasks, and it gives a new task
-  the number 1. In each folder of `~/.plankit/projects`, put all that it
-  holds into a new `tasks` folder. For a project with the name `shop`:
-
-  ```
-  cd ~/.plankit/projects
-  mv shop shop-old
-  mkdir shop
-  mv shop-old shop/tasks
-  ```
-
-  Then commit the move. The commit takes every uncommitted change in
-  the tasks of all projects:
-
-  ```
-  git -C ~/.plankit add --all projects
-  git -C ~/.plankit commit -m "move the tasks into tasks folders"
-  ```
-
-- The stub of the skill is new. Install the skill again for each agent,
-  with `--force`, for example
-  `plankit skill install --force ~/.claude/skills`.
-- `plankit path` prints the `tasks` folder. When you open the tasks in
-  Zed with the command of
-  [Integration](https://github.com/pybass/plankit/blob/main/docs/integration.md#zed), take its new form.
-
-### Upgrade to 0.0.4
-
-Version 0.0.4 calls each record a task, not a plan.
-
-- Its stub is new. Install the skill again for each agent, with
-  `--force`, for example
-  `plankit skill install --force ~/.claude/skills`.
-- The TUI takes `--task` in place of `--plan`. Change a key of your
-  terminal that runs `plankit --plan`.
-- A line about plankit in your agent rules is no longer needed: the
-  skill's description tells the agent when to load the skill. Remove the
-  line, or change "plans" in it to "tasks".
-
 ## Usage
 
 Run `plankit init` once in each project. The project must be a Git
@@ -388,7 +353,7 @@ plankit init
 It creates the project's folder in the store, and the store itself when
 it is missing. It writes nothing into the project.
 
-Agents use eleven more commands:
+Agents use thirteen more commands:
 
 ```
 plankit path
@@ -399,6 +364,8 @@ plankit delete 42
 plankit procedure path
 plankit procedure new study-other-tools
 plankit procedure commit 1 -m "add a note"
+plankit rejected path
+plankit rejected commit -m "add rejected 7"
 plankit tags
 plankit config
 plankit skill show
@@ -436,20 +403,25 @@ deletion by mistake can be undone with Git.
 `plankit path`, `plankit new`, and `plankit commit` do for the tasks. A
 new procedure file is empty.
 
-These eight stop when the project's folder is missing, so a renamed
+`plankit rejected path` prints the file of the
+[rejected ideas](#rejected-ideas). The file is missing while the project
+has none. `plankit rejected commit` commits the whole file.
+
+These ten stop when the project's folder is missing, so a renamed
 project cannot quietly get an empty set of tasks.
 
 `plankit tags` prints the list of [tags](#tasks), each with its
 description. `plankit config` prints the [settings](#settings).
-`plankit skill show` prints the skill. `plankit skill show review` and
-`plankit skill show procedure` print the rules of a review and of a
-procedure, which the skill keeps apart.
+`plankit skill show` prints the skill. `plankit skill show review`,
+`plankit skill show procedure`, and `plankit skill show rejected` print
+the rules of a review, of a procedure, and of a rejected idea, which the
+skill keeps apart.
 
 An agent commits a task's text only on your word: "commit", a word that
 settles the task, which is "approve", "done", "drop", "put it aside",
-"pause", or "to new" and "delete" for a finding, or a request for a review of a
-task in `planning/`. The commit
-before that review makes the diff after it show only what the review
+"pause", or "to new", "to rejected", and "delete" for a finding, or a
+request for a review of a task in `planning/`. The commit before that
+review makes the diff after it show only what the review
 changed. A review of the work commits nothing. So a new or changed task
 stays an uncommitted change in the store, where you find, read, and
 edit it, until you decide. You can also commit a task yourself, with
@@ -661,9 +633,9 @@ git -C ~/.plankit push -u origin HEAD
 ```
 
 From then on, `plankit commit`, `plankit move`, `plankit delete`,
-`plankit procedure commit`, and the `C` and `m` keys of the [TUI](#tui)
-push after each commit they make. When the push fails, for
-example with no network, the commit stays, you get a warning, and the
+`plankit procedure commit`, `plankit rejected commit`, and the `C` and
+`m` keys of the [TUI](#tui) push after each commit they make. When the
+push fails, for example with no network, the commit stays, you get a warning, and the
 next commit of any of them pushes it too.
 
 The copy holds only what is committed. A new or changed task that is not
