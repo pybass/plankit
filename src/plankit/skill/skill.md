@@ -3,8 +3,9 @@ projects: `~/.plankit/projects/<project>/tasks/`. A task starts as a short note:
 an idea or a bug. It may grow into decisions and steps, and it keeps the
 outcome. One Markdown file per task, in a folder named after its status.
 A problem that you notice on your own waits in the inbox as a finding
-until the user accepts it. Nothing is deleted, except a finding on the
-user's word, so old decisions stay searchable.
+until the user accepts it. A closed task is never deleted, so old
+decisions stay searchable. Only a finding, or a task in `new/`,
+`planning/`, or `paused/`, is deleted, on the user's word.
 
 These tasks are not your built-in task list or todo list. The user may
 call a task a plan, an idea, a note, or a task, in any language: "plan
@@ -258,10 +259,9 @@ Allowed moves, and who decides:
   one with `result: dropped`: only on the user's explicit word. Keep
   the old Outcome.
 
-Only on the user's explicit word, delete a finding with
-`plankit delete 42`. The command deletes only a finding in `inbox/`. It
-commits the finding's text first and then the deletion, so the store's
-history keeps the text. The number is never given again.
+Only on the user's explicit word, delete a finding, or a task in `new/`,
+`planning/`, or `paused/`, with `plankit delete 42`. See "Deleting a
+task".
 
 A task in `new/`, `approved/`, or `paused/` is not a request to work on
 it. Never take up a paused task unasked.
@@ -292,7 +292,8 @@ description that says when the tag fits.
 A search of the project does not reach the tasks. Always give the folder.
 
 - Task 18: `plankit path 18`. Find a task by its number only this way:
-  the command stops when the number has no file, or more than one.
+  the command stops when the number has no file, or more than one. For
+  a deleted task it says so: see "Deleting a task".
 - Every task, with its status in the path: `fd -e md . <tasks>`
 - In some statuses: `fd -e md . <tasks> | rg '/(new|doing)/'`. Never
   search in one status folder: an empty one is removed.
@@ -535,6 +536,30 @@ When the user decides not to do a task, write the reason in Outcome,
 and close the task as dropped: `plankit move 18 closed --result dropped`.
 Keep the rest of the body. Show the reason you wrote in your reply: the task is committed at once, so the user does
 not read it in the store first.
+
+## Deleting a task
+
+A task that has lost its point, for example because a newer task
+describes the same problem better, may be deleted instead of dropped. A
+search no longer finds a deleted task: only the store's history keeps
+its text. Delete only on the user's explicit word, such as "delete 17".
+
+- `plankit delete 17` deletes a finding, or a task in `new/`,
+  `planning/`, or `paused/`. It refuses a task in `approved/`,
+  `doing/`, or `closed/`: tell the user, and drop nothing on your own.
+- When the user names a reason, pass it in one line:
+  `plankit delete 17 --reason "task 40 covers it"`. Never ask for a
+  reason, and never invent one.
+- The command commits the task's text first and then the deletion. The
+  number is never given again.
+- The command removes the number from the `refs` of every task outside
+  `closed/` and names those tasks: name them in your reply. It commits
+  each of them with the deletion, except one that had uncommitted
+  changes: its new `refs` waits for the user's "commit".
+- A closed task keeps the number in `refs`, and a text may still name
+  it. For such a number, `plankit path 17` stops and says that the task
+  was deleted, with the reason. Pass over the number, or read the task
+  that the reason names.
 
 ## Rejected ideas
 

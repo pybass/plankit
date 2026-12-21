@@ -49,7 +49,7 @@ class MenuMove:
 
     key: str
     label: str
-    status: Status | None  # None = delete the finding
+    status: Status | None  # None = delete the finding or the task
     result: Result | None = None  # the result that a move to `closed` gives the task
 
 
@@ -57,16 +57,20 @@ class MenuMove:
 # task's text after them. Inside one status each letter picks one item.
 MENU_MOVES: dict[str, tuple[MenuMove, ...]] = {
     "inbox": (MenuMove("n", "to new: accept the finding", "new"), MenuMove("d", "delete the finding", None)),
-    "new": (MenuMove("p", "to paused", "paused"),),
-    "planning": (MenuMove("a", "to approved", "approved"), MenuMove("p", "to paused", "paused")),
+    "new": (MenuMove("p", "to paused", "paused"), MenuMove("d", "delete the task", None)),
+    "planning": (
+        MenuMove("a", "to approved", "approved"),
+        MenuMove("p", "to paused", "paused"),
+        MenuMove("d", "delete the task", None),
+    ),
     "doing": (MenuMove("d", "to closed, as done", "closed", "done"),),
-    "paused": (MenuMove("p", "to planning", "planning"),),
+    "paused": (MenuMove("p", "to planning", "planning"), MenuMove("d", "delete the task", None)),
 }
 
 
 @dataclass(frozen=True, slots=True)
 class StoreJob:
-    """A change of the store that runs in a thread of the TUI: a commit, a move, or the deletion of a finding."""
+    """A change of the store that runs in a thread of the TUI: a commit, a move, or a deletion."""
 
     project_name: str
     key: RecordKey
@@ -125,29 +129,30 @@ class MoveMenu(ModalScreen[MenuMove | None]):
         self.dismiss(None)  # type: ignore[unused-awaitable]  # Textual forbids an await of dismiss in the screen's own handler
 
 
-class PauseReason(ModalScreen[str | None]):
-    """A dialog that asks why a task is paused; gives the line, which may be empty, or None when Escape closes it."""
+class ReasonInput(ModalScreen[str | None]):
+    """A dialog that asks why a task is paused or deleted; gives the line, which may be empty, or None when Escape closes it."""
 
     BINDINGS: ClassVar[list[BindingType]] = [("escape", "cancel", "Cancel")]
 
     DEFAULT_CSS = """
-    PauseReason {
+    ReasonInput {
         align: center middle;
     }
-    PauseReason Input {
+    ReasonInput Input {
         width: 70;
         border: round $primary;
     }
     """
 
-    def __init__(self, number: int) -> None:
+    def __init__(self, title: str, placeholder: str) -> None:
         super().__init__()
-        self._number = number
+        self._title = title
+        self._placeholder = placeholder
 
     def compose(self) -> ComposeResult:
         """Render one line for the reason."""
-        reason = Input(placeholder="Why? It may stay empty. Enter pauses the task.")
-        reason.border_title = f"Pause task {self._number}"
+        reason = Input(placeholder=self._placeholder)
+        reason.border_title = self._title
         yield reason
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
@@ -155,7 +160,7 @@ class PauseReason(ModalScreen[str | None]):
         self.dismiss(event.value)  # type: ignore[unused-awaitable]  # Textual forbids an await of dismiss in the screen's own handler
 
     def action_cancel(self) -> None:
-        """Close the dialog, and the task is not paused."""
+        """Close the dialog, and the task stays as it is."""
         self.dismiss(None)  # type: ignore[unused-awaitable]  # Textual forbids an await of dismiss in the screen's own handler
 
 
@@ -387,8 +392,8 @@ class PlankitApp(App[None]):
 
         For the project that is on the screen already, the cursor stays on the record or the group it was on. With
         *cursor_number*, the cursor goes to the task with that number, and its status is opened when it is folded; a
-        number that no task of the project has becomes a message. Otherwise the cursor starts on the first task. When
-        the records cannot be listed, the screen stays as it was.
+        number that no task of the project has becomes a message, which says so when the task was deleted. Otherwise
+        the cursor starts on the first task. When the records cannot be listed, the screen stays as it was.
         """
         try:
             procedures = self._core.list_procedures(project_name)
@@ -410,7 +415,11 @@ class PlankitApp(App[None]):
         if cursor_number is not None:
             cursor_task = next((task for task in tasks if task.number == cursor_number), None)
             if cursor_task is None:
-                self.notify(f"Task {cursor_number} is not in the project {project_name}.", severity="warning", markup=False)
+                # `task_file` says why the number has no task: it was deleted, or the project never had it.
+                try:
+                    self._core.task_file(project_name, cursor_number)
+                except PlankitError as e:
+                    self.notify(str(e), severity="warning", markup=False)
             else:
                 cursor_data = cursor_task
                 self._folded -= {"Tasks", cursor_task.status}
@@ -608,8 +617,9 @@ class PlankitApp(App[None]):
         """Open the menu of moves for the task under the cursor, and make the move the user picks, with its commit.
 
         The menu offers the moves from the status the task had when it was shown. A move is refused when another
-        session has moved the task since then: from its new status the move may start an agent's work. A pause first
-        asks for its reason. The move runs in a thread: see `_run_job`.
+        session has moved the task since then: from its new status the move may start an agent's work, and a finding
+        that became a task would be deleted without a question. A pause and the deletion of a task first ask for the
+        reason; a finding is deleted at once. The move runs in a thread: see `_run_job`.
         """
         node = self.query_one(Tree).cursor_node
         source = self._status
@@ -632,24 +642,44 @@ class PlankitApp(App[None]):
             key = ("task", number)
             self._run_job(key, f"Moving task {number} to {target}…", f"Task {number} is not moved", change, follow=True)
 
-        def delete() -> None:
+        def delete(reason: str | None) -> None:
+            name = "Finding" if source == "inbox" else "Task"
+
             def change(project_name: str) -> Notice:
-                return self._commit_notice(f"Finding {number} deleted", self._core.delete_finding(project_name, number))
+                current = self._core.task_file(project_name, number).parent.name
+                if current != source:
+                    raise PlankitError(f"another session moved it to `{current}`. Press r to see it.")
+                report = self._core.delete_task(project_name, number, reason=reason)
+                done = f"{name} {number} deleted"
+                if report.refs_removed:
+                    done += f", and removed from the refs of {', '.join(map(str, report.refs_removed))}"
+                if report.refs_wait:
+                    done += f"; the changes of {', '.join(map(str, report.refs_wait))} wait for C"
+                return self._commit_notice(done, report.commit)
 
             key = ("task", number)
-            self._run_job(key, f"Deleting finding {number}…", f"Finding {number} is not deleted", change, follow=False)
+            self._run_job(key, f"Deleting {name.lower()} {number}…", f"{name} {number} is not deleted", change, follow=False)
 
-        def on_reason(reason: str | None) -> None:
+        def on_pause_reason(reason: str | None) -> None:
             if reason is not None:
                 move("paused", reason, None)
+
+        def on_delete_reason(reason: str | None) -> None:
+            if reason is not None:
+                delete(reason)
 
         def on_pick(picked: MenuMove | None) -> None:
             if picked is None:
                 return
             if picked.status is None:
-                delete()
+                if source == "inbox":
+                    delete(None)
+                else:
+                    dialog = ReasonInput(f"Delete task {number}", "Why? It may stay empty. Enter deletes the task.")
+                    self.push_screen(dialog, on_delete_reason)  # type: ignore[unused-awaitable]  # Textual opens the screen without an await; nothing here waits for it
             elif picked.status == "paused":
-                self.push_screen(PauseReason(number), on_reason)  # type: ignore[unused-awaitable]  # Textual opens the screen without an await; nothing here waits for it
+                dialog = ReasonInput(f"Pause task {number}", "Why? It may stay empty. Enter pauses the task.")
+                self.push_screen(dialog, on_pause_reason)  # type: ignore[unused-awaitable]  # Textual opens the screen without an await; nothing here waits for it
             else:
                 move(picked.status, None, picked.result)
 

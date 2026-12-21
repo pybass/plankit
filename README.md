@@ -64,11 +64,11 @@ it does not.
 - The store is one Git repository. It keeps the history of the tasks of
   all projects, and plain Git commands in `~/.plankit` show it.
 - Several agent sessions may work on different tasks of one project at
-  the same time. A commit takes only the tasks it names, so one session
-  never commits another's task.
+  the same time. A commit takes only the tasks that its command names or
+  changes itself, so one session never commits another's work.
 - Closed tasks stay in the store, so a search can still find them. Only a
-  finding is deleted, on your word, and the store's history keeps even
-  that.
+  finding, or a task that is not approved, in work, or closed, is
+  deleted, on your word, and the store's history keeps even that.
 - A skill teaches agents how to write and update the files. Its text is
   inside plankit, so the skill and the commands are always of one
   version. The skill's description tells an agent when to load it, so a
@@ -101,7 +101,7 @@ The folder is the task's status:
 
 You hold two gates: only you approve a task, and only you call it done.
 An agent never closes its own work. A task is also paused, put aside,
-dropped, or returned to only on your word. A task with open questions
+dropped, deleted, or returned to only on your word. A task with open questions
 cannot be approved.
 
 An agent that notices a problem during other work writes it into
@@ -112,6 +112,15 @@ carry out a finding. You decide for each one: "42 to new" makes it task
 
 A good task that you cannot or do not want to do now goes to `paused/`.
 The TUI folds the group, and agents never take the task up unasked.
+
+A task in `new/`, `planning/`, or `paused/` that has lost its point,
+for example because a newer task describes the same problem better, is
+deleted on your word: "delete 17", with the reason when you name one. A
+search no longer finds it, and only the store's history keeps its text.
+Its number is never given again, and it leaves the `refs` of the other
+tasks, except the closed ones. For that number, `plankit path 17` then
+says that the task was deleted, and why. An approved task, or one in
+work, is dropped instead, and a closed task stays.
 
 The header of a task has up to five fields:
 
@@ -276,8 +285,10 @@ agents that it must start with.
 
 `m` offers only the moves that are your word and need no edit of the
 task after them: accept or delete a finding, pause, approve, take up a
-paused task, and close a task in `doing` as done. To drop a task, or to
-start work on it, ask an agent.
+paused task, delete a task in `new`, `planning`, or `paused`, and close
+a task in `doing` as done. The deletion of a task asks for the reason,
+which may stay empty. To drop a task, or to start work on it, ask an
+agent.
 
 `plankit --task 31` opens the TUI with the cursor on task 31.
 

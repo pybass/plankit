@@ -133,6 +133,27 @@ class Task:
         return None
 
     @staticmethod
+    def without_ref(text: str, number: int) -> str | None:
+        """Return the text of a task file without *number* in the `refs` line of its header; None when the line does not name it.
+
+        A `refs` line that names no other task goes whole: a field never has an empty value.
+        """
+        end = RecordContent.header_end(text)
+        if end is None:
+            return None
+        lines = text[4:end].splitlines()
+        for index, line in enumerate(lines):
+            if line.startswith("refs:"):
+                refs = [ref.strip() for ref in line.removeprefix("refs:").split(",")]
+                if not any(ref.isdecimal() and int(ref) == number for ref in refs):
+                    return None
+                # The user may edit the line by hand, so an empty item goes too, and any other item stays as it is.
+                kept = [ref for ref in refs if ref and not (ref.isdecimal() and int(ref) == number)]
+                lines[index : index + 1] = [f"refs: {', '.join(kept)}"] if kept else []
+                return "---\n" + "".join(f"{line}\n" for line in lines) + text[end + 1 :]
+        return None
+
+    @staticmethod
     def has_open_questions(text: str) -> bool:
         """Return whether the text of a task file has an `## Open questions` section with any text in it.
 
@@ -251,6 +272,15 @@ class MoveReport:
     task_file: Path
     commit: CommitReport | None  # None = no commit was made
     changes_wait: bool  # the task had uncommitted changes, and the move left them for the user's word
+
+
+@dataclass(frozen=True, slots=True)
+class DeleteReport:
+    """What `Core.delete_task` did: the commit of the deletion, and the tasks whose `refs` line lost the deleted number."""
+
+    commit: CommitReport | None  # None = no commit was made
+    refs_removed: tuple[int, ...]  # the numbers of the tasks whose `refs` named the deleted task
+    refs_wait: tuple[int, ...]  # those of them that had uncommitted changes: their new `refs` waits for the user's word
 
 
 @dataclass(frozen=True, slots=True)

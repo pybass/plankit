@@ -15,6 +15,7 @@ from plankit.core.errors import PlankitError
 from plankit.core.models import (
     CommitReport,
     Config,
+    DeleteReport,
     DiffLine,
     InitReport,
     MoveReport,
@@ -140,15 +141,32 @@ class Core:
         """Return the file of the numbered task of the project, whatever its status.
 
         Raises PlankitError when the task does not exist, when its number has more than one file, or when the
-        project's folder is missing.
+        project's folder is missing. For a task that was deleted, the error says so, with the reason of the deletion.
         """
         tasks_dir = self.tasks_dir(project_name)
         task_files = sorted(tasks_dir.glob(f"*/{number:04d}-*.md"))
         if not task_files:
-            raise PlankitError(f"Task {number} is not in {tasks_dir}.")
+            raise self._missing_task_error(tasks_dir, number)
         if len(task_files) > 1:
             raise PlankitError(f"Task {number} has more than one file: {', '.join(map(str, task_files))}. Leave one of them.")
         return task_files[0]
+
+    @staticmethod
+    def _missing_task_error(tasks_dir: Path, number: int) -> PlankitError:
+        """Return the error for a task number that has no file in *tasks_dir*.
+
+        When the store's history holds a commit that deleted a file of the number, the error says that the task was
+        deleted, and gives the body of that commit's message, where `delete_task` keeps the reason. A commit of a move
+        may delete the old path too, so the number counts as deleted only because it has no file now.
+        """
+        # `git log` fails while `HEAD` has no commit; with `--ignore-missing`, `rev-list` prints nothing for it instead.
+        if _git("rev-list", "--max-count=1", "--ignore-missing", "HEAD", cwd=tasks_dir):
+            pathspec = f":(glob)*/{number:04d}-*.md"
+            deletion = _git("log", "--max-count=1", "--diff-filter=D", "--format=%H%n%b", "--", pathspec, cwd=tasks_dir)
+            if deletion:
+                reason = deletion.partition("\n")[2].strip()
+                return PlankitError(f"Task {number} was deleted" + (f": {reason}" if reason else "."))
+        return PlankitError(f"Task {number} is not in {tasks_dir}.")
 
     def project_names(self) -> list[str]:
         """Return the names of the projects that have a folder in the store, sorted; empty when the store has none."""
@@ -324,7 +342,8 @@ class Core:
         project's name, the task numbers, and *message*. When the store has a remote, the store's history is then
         pushed to it. A failed push is reported, never raised: the commit stays, and the next push carries it too.
         Returns None when none of the tasks has changed; nothing is pushed then. Raises PlankitError when no number is
-        given, when a task does not exist, or when the project's folder is missing.
+        given, when a task does not exist, or when the project's folder is missing. `task_file` says what the error
+        tells about a deleted task.
         """
         tasks_dir = self.tasks_dir(project_name)
         if not numbers:
@@ -333,7 +352,7 @@ class Core:
         for number in numbers:
             pattern = f"*/{number:04d}-*.md"
             if not any(tasks_dir.glob(pattern)):
-                raise PlankitError(f"Task {number} is not in {tasks_dir}.")
+                raise self._missing_task_error(tasks_dir, number)
             pathspecs.append(f":(glob){pattern}")
         return self._commit(project_name, "tasks", numbers, pathspecs, message)
 
@@ -524,7 +543,7 @@ class Core:
         """Create a task file in the project's `new/` folder, or a finding in `inbox/`, under the next free number.
 
         Returns the path of the file. The number is the highest task number in all status folders and in the store's
-        history of deleted files, plus one, so the number of a deleted finding is not given again; calls that run at
+        history of deleted files, plus one, so the number of a deleted task is not given again; calls that run at
         the same moment get different numbers. The file holds only the header with today's date. Nothing is committed,
         and nothing is written in the store's `.git` folder. Raises PlankitError when *slug* is not lowercase words or
         digits joined by hyphens, when Git cannot read the store, when a file or folder cannot be written, or when the
@@ -547,7 +566,7 @@ class Core:
             taken = [int(match[1]) for path in tasks_dir.glob("*/*.md") if (match := re.match(r"(\d+)-", path.name))]
             # A reservation that a killed call left behind counts as taken: its number is skipped and blocks nothing.
             taken += [int(path.name) for path in reservations_dir.iterdir()]
-            # Read after the reservations: `delete_finding` holds one from before the file goes until after the commit,
+            # Read after the reservations: `delete_task` holds one from before the file goes until after the commit,
             # so a deleted number is in the folders, in the reservations, or in the history. `git log` fails while
             # `HEAD` has no commit; with `--ignore-missing`, `rev-list` prints nothing for it instead.
             if _git("rev-list", "--max-count=1", "--ignore-missing", "HEAD", cwd=tasks_dir):
@@ -571,30 +590,41 @@ class Core:
             finally:
                 reservation.unlink()
 
-    def delete_finding(self, project_name: str, number: int) -> CommitReport | None:
-        """Delete the numbered finding of the project's inbox, and commit the deletion.
+    def delete_task(self, project_name: str, number: int, *, reason: str | None = None) -> DeleteReport:  # noqa: PLR0915  # one deletion and its rollback share the task's text, the old texts of the changed tasks, and the pathspecs
+        """Delete the numbered finding of the project, or its task in `new`, `planning`, or `paused`, and commit the deletion.
 
-        The finding's uncommitted text is committed first, so the store's history keeps the text. Then the deletion is
-        committed. Both commits are pushed as `commit_tasks` does it. When the commit of the deletion fails, the finding
-        is put back; the commit of the text stays. The `inbox` folder is removed when it is left empty. Raises
-        PlankitError when the finding does not exist, when the number is a task outside the inbox, when the file cannot
-        be read or deleted, when its number cannot be reserved, when a commit fails, or when the project's
-        folder is missing.
+        A task in `approved` or `doing` holds the user's approval or work in progress, and a closed task is a record of
+        the past: none of them is deleted. The task's uncommitted text is committed first, so the store's history keeps
+        the text. The deletion also removes the number from the `refs` line of every task outside `closed`. One commit
+        holds the deletion and each of these tasks that had no uncommitted change before; a task that had one keeps its
+        new `refs` uncommitted, for the user to read with the rest. *reason* is the body of that commit's message,
+        where `task_file` finds it when the number is asked for later; a reason that is empty after its spaces are
+        stripped is no reason. Both commits are pushed as `commit_tasks` does it. When the deletion fails, the task and
+        the `refs` lines are put back; the commit of the text stays. The task's status folder is removed when it is
+        left empty. Raises PlankitError when the task does not exist, when its status does not allow a deletion, when
+        the reason is more than one line, when a task file cannot be read, written, or deleted, when the number cannot
+        be reserved, when a commit fails, or when the project's folder is missing.
         """
         tasks_dir = self.tasks_dir(project_name)
-        finding_file = self.task_file(project_name, number)
-        if finding_file.parent.name != "inbox":
+        task_file = self.task_file(project_name, number)
+        status = task_file.parent.name
+        if status not in {"inbox", "new", "planning", "paused"}:
             raise PlankitError(
-                f"Task {number} is in `{finding_file.parent.name}`, not in `inbox`: only a finding can be deleted. "
-                "A task can be closed as `dropped`."
+                f"Task {number} is in `{status}`: only a finding, or a task in `new`, `planning`, or `paused`, can be deleted. "
+                + ("A closed task stays as a record." if status == "closed" else "Only the user's word closes it as `dropped`.")
             )
+        if reason is not None:
+            # Cc holds the control characters and most line breaks, Zl and Zp the other two that Python splits lines at.
+            if any(unicodedata.category(char) in {"Cc", "Zl", "Zp"} for char in reason):
+                raise PlankitError("The reason of a deletion must be one line of text.")
+            reason = reason.strip() or None
         try:
-            finding_text = finding_file.read_bytes()
+            task_text = task_file.read_bytes()
         except OSError as e:
-            raise PlankitError(f"{finding_file}: {e}") from e
+            raise PlankitError(f"{task_file}: {e}") from e
         pattern = f":(glob)*/{number:04d}-*.md"
         try:
-            # The finding's text as it is now goes into the history first, so a deletion by mistake can be undone. The
+            # The task's text as it is now goes into the history first, so a deletion by mistake can be undone. The
             # report of this commit is dropped: a push that failed here is made by the push of the deletion.
             self._commit(project_name, "tasks", [number], [pattern], "saved before deletion")
         except PlankitError:
@@ -609,23 +639,51 @@ class Core:
             reservation.touch()
         except OSError as e:
             raise PlankitError(f"{reservation}: {e}") from e
+        pathspecs = [pattern]  # what the commit of the deletion takes
+        old_texts: dict[Path, str] = {}  # each task whose `refs` line lost the number, with its text from before
+        refs_removed, refs_wait = [], []
         try:
             try:
-                finding_file.unlink()
+                task_file.unlink()
             except OSError as e:
-                raise PlankitError(f"{finding_file}: {e}") from e
+                raise PlankitError(f"{task_file}: {e}") from e
             try:
-                return self._commit(project_name, "tasks", [number], [pattern], "inbox -> deleted")
+                for other_file in sorted(tasks_dir.glob("*/*.md")):
+                    match = re.match(r"(\d+)-", other_file.name)
+                    if match is None or other_file.parent.name == "closed":
+                        continue
+                    try:
+                        old_text = other_file.read_text()
+                    except (OSError, UnicodeDecodeError) as e:
+                        raise PlankitError(f"{other_file}: {e}") from e
+                    new_text = Task.without_ref(old_text, number)
+                    if new_text is None:
+                        continue
+                    other_pattern = f":(glob)*/{match[1]}-*.md"
+                    # Asked before the `refs` line changes: after that every such task has a change.
+                    if _has_changes(tasks_dir, other_pattern):
+                        refs_wait.append(int(match[1]))
+                    else:
+                        pathspecs.append(other_pattern)
+                    _replace_text(other_file, new_text)
+                    old_texts[other_file] = old_text
+                    refs_removed.append(int(match[1]))
+                _git("add", "--all", "--", *pathspecs, cwd=tasks_dir)
+                message = f"{project_name}: task {number}: {status} -> deleted" + (f"\n\n{reason}" if reason else "")
+                commit = self._commit_paths(tasks_dir, pathspecs, message)
             except PlankitError:
-                finding_file.parent.mkdir(exist_ok=True)
-                finding_file.write_bytes(finding_text)
-                _git("reset", "--quiet", "--", pattern, cwd=tasks_dir)
+                task_file.parent.mkdir(exist_ok=True)
+                task_file.write_bytes(task_text)
+                for other_file, old_text in old_texts.items():
+                    _replace_text(other_file, old_text)
+                _git("reset", "--quiet", "--", *pathspecs, cwd=tasks_dir)
                 raise
         finally:
             reservation.unlink(missing_ok=True)
             # `rmdir` refuses a folder that holds any file; the deletion does not depend on the removal.
             with contextlib.suppress(OSError):
-                finding_file.parent.rmdir()
+                task_file.parent.rmdir()
+        return DeleteReport(commit=commit, refs_removed=tuple(refs_removed), refs_wait=tuple(refs_wait))
 
     def procedure_file(self, project_name: str, number: int) -> Path:
         """Return the file of the numbered procedure of the project.
@@ -788,9 +846,11 @@ class Core:
     def take_session_title(self, session_id: str) -> str | None:
         """Return the title for an agent session from the task it works on, once: the task's number and heading.
 
-        None for a session without a task, for one that has got its title, and while the task has no heading; in the
-        last case a later call tries again. Raises PlankitError when *session_id* cannot be a file name, when the
-        record is damaged, or when the task is no longer found.
+        None for a session without a task, for one that has got its title, for one whose task has no file now, and
+        while the task has no heading; in the last case a later call tries again. A task without a file, such as a
+        deleted one, also takes its record with it: a hook would otherwise fail on every message of the session, and a
+        later task of the session can still name it. Raises PlankitError when *session_id* cannot be a file name, when
+        the record is damaged, when the task's number has more than one file, or when the project's folder is missing.
         """
         record = self._session_record(session_id)
         try:
@@ -802,7 +862,11 @@ class Core:
         number_text, _, project_name = text.partition("\n")
         if not number_text.isdecimal() or not project_name:
             raise PlankitError(f"{record} is not a session record.")
-        heading = Task.heading_in(self.task_file(project_name, int(number_text)).read_text())
+        number = int(number_text)
+        if not any(self.tasks_dir(project_name).glob(f"*/{number:04d}-*.md")):
+            record.unlink(missing_ok=True)
+            return None
+        heading = Task.heading_in(self.task_file(project_name, number).read_text())
         if not heading:
             return None
         # The emptied record stays, so that no later task of the session gives a second title.
@@ -812,7 +876,7 @@ class Core:
     def _reservations_dir(self, project_name: str, records: Records) -> Path:
         """Return the folder where the numbers of the project's tasks, or of its procedures, are held while a call works on them.
 
-        `create_task` and `delete_finding` hold the numbers of tasks, and `create_procedure` those of procedures. The
+        `create_task` and `delete_task` hold the numbers of tasks, and `create_procedure` those of procedures. The
         two have folders of their own: a task and a procedure may have the same number.
         It is outside `.git`: a sandbox such as Codex's keeps `.git` read-only also in a writable store. plankit never
         commits the folder; while it holds a file, the store's Git status shows it unless the store ignores it.

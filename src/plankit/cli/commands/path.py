@@ -7,6 +7,8 @@ from plankit.cli import params, session
 def run(task: int | None = None, *, core: params.InjectedCore) -> None:
     """Print the folder with this project's tasks, or the file of one task.
 
+    For a task that was deleted, the command stops with an error that says so, with the reason of the deletion.
+
     Parameters
     ----------
     task
