@@ -37,7 +37,8 @@ mistakes.
 9. See what an agent changed in a task: a diff and the task's history.
 10. Keep it private: the tasks are outside the project, so they cannot
     reach its repository.
-11. Read the tasks of every project in the terminal, without an editor.
+11. Read the tasks, procedures, and rejected ideas of every project in
+    the terminal, without an editor.
 12. Keep a private instruction for a job that you run many times, and
     tell an agent to run it.
 13. Keep a private list of what a project does not want, so that agents
@@ -231,30 +232,33 @@ git -C ~/.plankit log -p -- projects/<project>
 
 ## TUI
 
-Run `plankit` with no command to read the tasks in the terminal:
+Run `plankit` with no command to read the records of a project in the
+terminal:
 
 ```
 plankit
 ```
 
-The left side lists the tasks of the current project by status, the
-latest change first. `paused` and `closed` are folded until you open
-them. In `closed`, `✓` marks a done task and `✗` a dropped one. A `●`
-marks a task with uncommitted changes. The right side shows the selected
-task.
+The left side lists three groups of the current project: `Procedures`
+by number, `Rejected ideas`, and `Tasks` by status, the latest change
+first. `Rejected ideas` is one line with the number of entries, and it
+shows the whole file. `Procedures`, `paused`, and `closed` are folded
+until you open them. In `closed`, `✓` marks a done task and `✗` a
+dropped one. A `●` marks a record with uncommitted changes. The right
+side shows the selected record.
 
 | Key     | What it does                                                  |
 | ------- | ------------------------------------------------------------- |
-| `↑` `↓` | Move between the tasks and the statuses.                      |
-| `Enter` | On a status: open or fold it. On a task: go to its text.      |
+| `↑` `↓` | Move between the lines of the list.                           |
+| `Enter` | On a group: open or fold it. On a record: go to its text.     |
 | `Esc`   | Go back from the text to the list.                            |
-| `e`     | Open the task under the cursor in your editor.                |
+| `e`     | Open the record under the cursor in your editor.              |
 | `m`     | Open the menu of moves of the task under the cursor.          |
-| `C`     | Commit the uncommitted changes of the task under the cursor.  |
-| `d`     | Switch between the text of a task and its diff.               |
+| `C`     | Commit the changes of the record under the cursor.            |
+| `d`     | Switch between the text of a record and its diff.             |
 | `[` `]` | In the diff: scroll to the previous or the next change.       |
 | `p`     | Switch to another project of the store.                       |
-| `r`     | Read the list of tasks again.                                 |
+| `r`     | Read the list again.                                          |
 | `q`     | Quit.                                                         |
 
 The letter keys work on the Russian layout too.
@@ -263,8 +267,12 @@ The letter keys work on the Russian layout too.
 with its own window must wait until you close the file, such as
 `code --wait` or `zed --wait`.
 
-The diff shows what changed in a task since its last commit, so you see
-what an agent wrote before you say "commit".
+The diff shows what changed in a record since its last commit, so you
+see what an agent wrote before you say "commit".
+
+While the file of rejected ideas is missing, their line does not offer
+`e`: an agent creates the file with the heading and the warning to
+agents that it must start with.
 
 `m` offers only the moves that are your word and need no edit of the
 task after them: accept or delete a finding, pause, approve, take up a

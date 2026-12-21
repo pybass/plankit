@@ -18,13 +18,15 @@ from plankit.core.models import (
     DiffLine,
     InitReport,
     MoveReport,
+    Procedure,
+    RecordContent,
     Records,
+    RejectedIdeas,
     Result,
     SkillPart,
     SkillStubReport,
     Status,
     Task,
-    TaskContent,
 )
 
 # The statuses a task may move to from each status. Keyed by `str`: the current status is read from a folder's name.
@@ -198,7 +200,7 @@ class Core:
             tasks += [task for _, task in sorted(tasks_of_status, key=lambda item: (item[0], item[1].number), reverse=True)]
         return tasks
 
-    def read_task(self, project_name: str, number: int) -> TaskContent:
+    def read_task(self, project_name: str, number: int) -> RecordContent:
         """Read the numbered task of the project from disk, wherever its file is now, as its header and its Markdown.
 
         The task also comes with the diff of its whole file against its text in the store's last commit. That text is
@@ -215,28 +217,90 @@ class Core:
         except (OSError, UnicodeDecodeError) as e:  # another session may move the task between the search and the reading
             raise PlankitError(f"{task_file}: {e}") from e
         header, body = "", text
-        if (end := TaskContent.header_end(text)) is not None:
+        if (end := RecordContent.header_end(text)) is not None:
             header, body = text[4:end], text[end + 5 :]
-        diff = None
-        # These Git commands read only the history, never the index, so none takes the store's index lock from a commit
-        # of another session. `ls-tree` fails while `HEAD` has no commit, so that case is asked first: with
-        # `--ignore-missing`, `rev-list` prints nothing for it and does not fail.
-        if _git("rev-list", "--max-count=1", "--ignore-missing", "HEAD", cwd=tasks_dir):
-            # In a subfolder, `ls-tree` lists only that folder, with paths from it. `-z` gives each path without quotes.
-            entries = _git("ls-tree", "-r", "-z", "HEAD", cwd=tasks_dir).split("\0")
-            committed_file = rf"\d+ blob ([0-9a-f]+)\t[^/]+/{number:04d}-[^/]*\.md"
-            if match := next(filter(None, (re.fullmatch(committed_file, entry) for entry in entries)), None):
-                try:
-                    committed_text = _git("cat-file", "blob", match[1], cwd=tasks_dir)
-                except UnicodeDecodeError as e:  # the commit may hold bytes that are not text, also when the file now is
-                    raise PlankitError(f"{task_file}: its text in the last commit cannot be read: {e}") from e
-                # Compared by lines: a text that differs only in its last line break has no line to show as changed.
-                if committed_text.splitlines() != text.splitlines():
-                    diff = DiffLine.between(committed_text, text)
+        diff = _diff_with_head(tasks_dir, rf"[^/]+/{number:04d}-[^/]*\.md", task_file, text)
+        changed = _has_changes(tasks_dir, f":(glob)*/{number:04d}-*.md")
+        return RecordContent(file=task_file, header=header, body=body, diff=diff, changed=changed)
+
+    def list_procedures(self, project_name: str) -> list[Procedure]:
+        """Return every procedure of the project by number; each says whether the store has uncommitted changes in it.
+
+        A file that is not named as a procedure is left out. A procedure with no heading, or with a file that cannot be
+        read, has its slug as the title. Raises PlankitError when the project's folder is missing, or when Git cannot
+        read the store.
+        """
+        procedures_dir = self.procedures_dir(project_name)
         # `--no-optional-locks`: a plain status may take the store's index lock, and a commit of another session then fails.
-        pathspec = f":(glob)*/{number:04d}-*.md"
-        status = _git("--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--", pathspec, cwd=tasks_dir)
-        return TaskContent(file=task_file, header=header, body=body, diff=diff, changed=bool(status))
+        entries = _git(
+            "--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all", "--", ".", cwd=procedures_dir
+        )
+        changed = {int(match[1]) for entry in entries.split("\0") if (match := re.search(r"/(\d+)-[^/]*\.md$", entry))}
+        procedures = []
+        for procedure_file in procedures_dir.glob("*.md"):
+            match = re.fullmatch(r"(\d+)-(.+)\.md", procedure_file.name)
+            if not match:
+                continue
+            try:
+                title = Task.heading_in(procedure_file.read_text()) or match[2]
+            except FileNotFoundError:
+                continue  # deleted by hand after the folder was listed
+            except OSError, UnicodeDecodeError:
+                title = match[2]  # the procedure is listed all the same; `read_procedure` says why its file cannot be read
+            number = int(match[1])
+            procedures.append(Procedure(number=number, title=title, file=procedure_file, changed=number in changed))
+        return sorted(procedures, key=lambda procedure: procedure.number)
+
+    def read_procedure(self, project_name: str, number: int) -> RecordContent:
+        """Read the numbered procedure of the project from disk, with its diff against the store's last commit.
+
+        The whole text is the body: a procedure has no header. Raises PlankitError when the procedure does not exist,
+        when its number has more than one file, when the file or its text in the last commit cannot be read, when Git
+        cannot read the store, or when the project's folder is missing.
+        """
+        procedure_file = self.procedure_file(project_name, number)
+        try:
+            text = procedure_file.read_text()
+        except (OSError, UnicodeDecodeError) as e:
+            raise PlankitError(f"{procedure_file}: {e}") from e
+        procedures_dir = procedure_file.parent
+        diff = _diff_with_head(procedures_dir, rf"{number:04d}-[^/]*\.md", procedure_file, text)
+        changed = _has_changes(procedures_dir, f":(glob){number:04d}-*.md")
+        return RecordContent(file=procedure_file, header="", body=text, diff=diff, changed=changed)
+
+    def rejected_ideas(self, project_name: str) -> RejectedIdeas:
+        """Return the number of the project's rejected ideas, and whether the store has uncommitted changes in their file.
+
+        A missing file, or one that cannot be read, has no entries: `read_rejected` says why it cannot be read. Raises
+        PlankitError when Git cannot read the store, or when the project's folder is missing.
+        """
+        rejected_file = self.rejected_file(project_name)
+        try:
+            text = rejected_file.read_text()
+        except OSError, UnicodeDecodeError:
+            text = ""
+        changed = _has_changes(rejected_file.parent, f":(literal){rejected_file.name}")
+        return RejectedIdeas(count=RejectedIdeas.count_in(text), changed=changed)
+
+    def read_rejected(self, project_name: str) -> RecordContent:
+        """Read the file of the project's rejected ideas from disk, with its diff against the store's last commit.
+
+        A missing file is read as an empty text and marked so; when the last commit has the file, the diff shows its
+        deletion. Raises PlankitError when the file or its text in the last commit cannot be read, when Git cannot read
+        the store, or when the project's folder is missing.
+        """
+        rejected_file = self.rejected_file(project_name)
+        missing = False
+        try:
+            text = rejected_file.read_text()
+        except FileNotFoundError:
+            text, missing = "", True
+        except (OSError, UnicodeDecodeError) as e:
+            raise PlankitError(f"{rejected_file}: {e}") from e
+        project_dir = rejected_file.parent
+        diff = _diff_with_head(project_dir, re.escape(rejected_file.name), rejected_file, text)
+        changed = _has_changes(project_dir, f":(literal){rejected_file.name}")
+        return RecordContent(file=rejected_file, header="", body=text, diff=diff, changed=changed, missing=missing)
 
     def init_project(self, project_name: str) -> InitReport:
         """Create the project's folder in the store, and the store itself with its parent folders when it is missing.
@@ -396,7 +460,7 @@ class Core:
                         f"Task {number} was closed as `{old_result}`, so it returns to `{returns_to}`, not to `{status}`."
                     )
             # Only the header is changed: the body of a task may hold lines that look like a header.
-            end = TaskContent.header_end(text)
+            end = RecordContent.header_end(text)
             if edits_header and end is not None:
                 removed = (
                     ("closed:", "result:", "paused:") if current == "paused" or reason is not None else ("closed:", "result:")
@@ -780,6 +844,40 @@ def _replace_text(file: Path, text: str) -> None:
     except OSError as e:
         temp_file.unlink(missing_ok=True)
         raise PlankitError(f"{file}: {e}") from e
+
+
+def _diff_with_head(folder: Path, committed_path: str, file: Path, text: str) -> tuple[DiffLine, ...] | None:
+    """Compare *text* of *file* with its text in the store's last commit, line by line.
+
+    The committed file is the one under *folder* whose path from *folder* matches the regular expression
+    *committed_path*. None when the lines are the same, or when the last commit has no such file. Raises PlankitError,
+    with *file* in the message, when the committed text is not text.
+    """
+    # These Git commands read only the history, never the index, so none takes the store's index lock from a commit of
+    # another session. `ls-tree` fails while `HEAD` has no commit, so that case is asked first: with
+    # `--ignore-missing`, `rev-list` prints nothing for it and does not fail.
+    if not _git("rev-list", "--max-count=1", "--ignore-missing", "HEAD", cwd=folder):
+        return None
+    # In a subfolder, `ls-tree` lists only that folder, with paths from it. `-z` gives each path without quotes.
+    entries = _git("ls-tree", "-r", "-z", "HEAD", cwd=folder).split("\0")
+    committed_file = rf"\d+ blob ([0-9a-f]+)\t{committed_path}"
+    match = next(filter(None, (re.fullmatch(committed_file, entry) for entry in entries)), None)
+    if match is None:
+        return None
+    try:
+        committed_text = _git("cat-file", "blob", match[1], cwd=folder)
+    except UnicodeDecodeError as e:  # the commit may hold bytes that are not text, also when the file now is
+        raise PlankitError(f"{file}: its text in the last commit cannot be read: {e}") from e
+    # Compared by lines: a text that differs only in its last line break has no line to show as changed.
+    if committed_text.splitlines() == text.splitlines():
+        return None
+    return DiffLine.between(committed_text, text)
+
+
+def _has_changes(folder: Path, pathspec: str) -> bool:
+    """Return whether the store has uncommitted changes at *pathspec*, a pathspec from *folder*, new files included."""
+    # `--no-optional-locks`: a plain status may take the store's index lock, and a commit of another session then fails.
+    return bool(_git("--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--", pathspec, cwd=folder))
 
 
 def _git(*args: str, cwd: Path, timeout: float | None = None) -> str:

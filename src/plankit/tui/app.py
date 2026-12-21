@@ -1,4 +1,4 @@
-"""TUI client: a terminal screen that shows the tasks of the store's projects, commits their changes, and moves them."""
+"""TUI client: a terminal screen that shows the tasks, procedures, and rejected ideas of a project, and changes them."""
 
 import os
 import shlex
@@ -26,9 +26,21 @@ from textual.worker import Worker, WorkerState
 
 from plankit.core.core import Core
 from plankit.core.errors import PlankitError
-from plankit.core.models import CommitReport, Result, Status, Task
+from plankit.core.models import CommitReport, Procedure, RecordContent, RejectedIdeas, Result, Status, Task
 
 type Notice = tuple[str, SeverityLevel]  # a message for the screen, with its severity
+type Record = Task | Procedure | RejectedIdeas  # a line of the list that shows a file on the right
+# A record as the TUI knows it: its kind and its number. A task and a procedure may have the same number.
+type RecordKey = tuple[str, int]
+
+
+def record_key(record: Record) -> RecordKey:
+    """Return the kind and the number of a record; the rejected ideas are one file, with the number 0."""
+    if isinstance(record, Task):
+        return "task", record.number
+    if isinstance(record, Procedure):
+        return "procedure", record.number
+    return "rejected", 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,7 +69,7 @@ class StoreJob:
     """A change of the store that runs in a thread of the TUI: a commit, a move, or the deletion of a finding."""
 
     project_name: str
-    number: int
+    key: RecordKey
     follow: bool  # after the change, the cursor goes to the task, and its status opens when it is folded
 
 
@@ -189,46 +201,46 @@ class ProjectPicker(ModalScreen[str | None]):
         self.dismiss(None)  # type: ignore[unused-awaitable]  # Textual forbids an await of dismiss in the screen's own handler
 
 
-class TaskTree(Tree[Task | str]):
-    """The list of tasks, where a node holds a status for a group of tasks, or a task.
+class RecordTree(Tree[Record | str]):
+    """The list of records, where a node holds a record, or the name of a group: `Procedures`, `Tasks`, or a status.
 
-    It draws the mark of a task with uncommitted changes in a colour of the theme, so the mark is seen in a light
+    It draws the mark of a record with uncommitted changes in a colour of the theme, so the mark is seen in a light
     theme too.
     """
 
     COMPONENT_CLASSES: ClassVar[set[str]] = {"task-tree--mark"}
 
     DEFAULT_CSS = """
-    TaskTree > .task-tree--mark {
+    RecordTree > .task-tree--mark {
         color: $text-warning;
     }
     """
 
-    def render_label(self, node: TreeNode[Task | str], base_style: Style, style: Style) -> Text:
-        """Colour the mark of a task with uncommitted changes; the colours of the cursor's line win over it."""
+    def render_label(self, node: TreeNode[Record | str], base_style: Style, style: Style) -> Text:
+        """Colour the mark of a record with uncommitted changes; the colours of the cursor's line win over it."""
         label = super().render_label(node, base_style, style)
-        if isinstance(node.data, Task) and node.data.changed:
-            # The mark is the first character: the line of a task has no fold icon before its label.
+        if isinstance(node.data, Task | Procedure | RejectedIdeas) and node.data.changed:
+            # The mark is the first character: the line of a record has no fold icon before its label.
             label.stylize_before(self.get_component_rich_style("task-tree--mark", partial=True), 0, 1)
         return label
 
 
 class PlankitApp(App[None]):
-    """The tasks of one project by status on the left, and the selected task on the right: its text, or its diff.
+    """A project's procedures, rejected ideas, and tasks by status on the left; the selected one's text or diff on the right.
 
-    It opens with the project of the working folder, or with the list of projects when that folder has no tasks in
+    It opens with the project of the working folder, or with the list of projects when that folder is no project of
     the store. With *task*, the cursor starts on the task of that project with this number. Every reading goes to the
     disk, so a change made by another session shows without a restart. The diff view shows the source of the whole
-    task file with its uncommitted changes marked. A task with nothing to compare always shows its text. One key
-    commits the uncommitted changes of the task under the cursor, another opens the menu of its moves, and another
-    opens its file in the user's editor.
+    file with its uncommitted changes marked. A record with nothing to compare always shows its text. One key
+    commits the uncommitted changes of the record under the cursor, another opens its file in the user's editor, and
+    another opens the menu of moves of a task.
     """
 
     TITLE = "plankit"  # the title of the terminal window or tab
 
     # The keys that `check_action` hides come last, and the keys before them then keep their places. `e` comes first of
-    # them: every task has it. `m` comes next: most tasks have a move. `C` stands before the keys of the diff: a task
-    # that has a diff has something to commit too.
+    # them: every record with a file has it. `m` comes next: most tasks have a move. `C` stands before the keys of the
+    # diff: a record that has a diff has something to commit too.
     # The two keys of the changes share a group, so the line of keys shows them as one entry, `[ ] Change`.
     # Each key has a second one: the letter on the same key of the Russian layout, where the terminal sends that letter.
     # The line of keys shows only the first key of an action.
@@ -298,21 +310,23 @@ class PlankitApp(App[None]):
         self._core = core
         self._start_task = task  # the number of the task the cursor starts on; None = the first task of the list
         self._project_name: str | None = None  # the project on the screen; None until one is chosen
-        # The statuses whose tasks are folded away in the list. Not `_closed`: Textual keeps its own state under that name.
-        self._folded = {"paused", "closed"}
-        self._diff_view = False  # the user turned the diff view on; it holds from task to task
-        self._has_diff = False  # the task in the right pane has something to compare
-        self._has_changes = False  # the task in the right pane has uncommitted changes
+        # The groups folded away in the list: `Procedures`, `Tasks`, or a status. Not `_closed`: Textual keeps its own
+        # state under that name.
+        self._folded = {"Procedures", "paused", "closed"}
+        self._diff_view = False  # the user turned the diff view on; it holds from record to record
+        self._has_diff = False  # the record in the right pane has something to compare
+        self._has_changes = False  # the record in the right pane has uncommitted changes
+        self._editable = False  # the record in the right pane has a file; the rejected ideas may have none
         self._status: str | None = None  # the status of the task in the right pane, as its folder was when it was read
         self._jobs: dict[Worker[Notice], StoreJob] = {}  # the changes of the store that run now, by their workers
         self._store_lock = Lock()  # held by the job that works in the store; the others of `_jobs` wait for it
-        # The task in the right pane, and whether the pane shows its diff; a change of either resets the pane's scroll.
-        self._shown: tuple[int | None, bool] = (None, False)
+        # The record in the right pane, and whether the pane shows its diff; a change of either resets the pane's scroll.
+        self._shown: tuple[RecordKey | None, bool] = (None, False)
 
     def compose(self) -> ComposeResult:
-        """Render the list of tasks, the pane with one task as its text or as its diff, and the line of keys."""
+        """Render the list of records, the pane with one record as its text or as its diff, and the line of keys."""
         with Horizontal():
-            yield TaskTree("", id="tasks")
+            yield RecordTree("", id="tasks")
             with VerticalScroll(id="task"):
                 yield Static(id="header", markup=False)
                 yield Markdown()
@@ -351,7 +365,7 @@ class PlankitApp(App[None]):
             self.action_pick_project()
 
     def action_pick_project(self) -> None:
-        """Open the list of the store's projects, and show the tasks of the one the user chooses."""
+        """Open the list of the store's projects, and show the records of the one the user chooses."""
         project_names = self._core.project_names()
         if not project_names:
             self.notify(f"{self._core.projects_dir} has no projects. Run `plankit init` in a project.", markup=False)
@@ -364,19 +378,21 @@ class PlankitApp(App[None]):
         self.push_screen(ProjectPicker(project_names, self._project_name), on_result)  # type: ignore[unused-awaitable]  # Textual opens the screen without an await; nothing here waits for it
 
     def action_reload(self) -> None:
-        """List the tasks of the project on the screen again from disk."""
+        """List the records of the project on the screen again from disk."""
         if self._project_name is not None:
             self._load(self._project_name)
 
-    def _load(self, project_name: str, cursor_number: int | None = None) -> None:
-        """List the tasks of the project from disk, and make it the project on the screen.
+    def _load(self, project_name: str, cursor_number: int | None = None) -> None:  # noqa: PLR0915  # one list of three kinds of records; the line of each is counted for the cursor
+        """List the procedures, the rejected ideas, and the tasks of the project from disk, and make it the project on the screen.
 
-        For the project that is on the screen already, the cursor stays on the task or the status it was on. With
+        For the project that is on the screen already, the cursor stays on the record or the group it was on. With
         *cursor_number*, the cursor goes to the task with that number, and its status is opened when it is folded; a
-        number that no task of the project has becomes a message. When the tasks cannot be listed, the screen stays as
-        it was.
+        number that no task of the project has becomes a message. Otherwise the cursor starts on the first task. When
+        the records cannot be listed, the screen stays as it was.
         """
         try:
+            procedures = self._core.list_procedures(project_name)
+            rejected = self._core.rejected_ideas(project_name)
             tasks = self._core.list_tasks(project_name)
         except PlankitError as e:
             self.notify(str(e), severity="error", markup=False)
@@ -397,74 +413,106 @@ class PlankitApp(App[None]):
                 self.notify(f"Task {cursor_number} is not in the project {project_name}.", severity="warning", markup=False)
             else:
                 cursor_data = cursor_task
-                self._folded.discard(cursor_task.status)
+                self._folded -= {"Tasks", cursor_task.status}
+        cursor = cursor_data if cursor_data is None or isinstance(cursor_data, str) else record_key(cursor_data)
         tree.border_title = Content(project_name)
         # Without a cursor, the move to a task below always tells the app to show that task, also when the line is the same.
         tree.unselect()
         tree.clear()
-        number_width = max((len(str(task.number)) for task in tasks), default=1)
         line = 0  # the line of the list that the next node takes
         first_line = cursor_line = None
+
+        def add_group(
+            parent: TreeNode[Record | str], name: str, label: Text, *, has_children: bool, shown: bool = True
+        ) -> TreeNode[Record | str]:
+            """Add the node of a group; an empty group is a leaf, with spaces in place of the fold icon.
+
+            *shown* = the group's parent is open, so the group takes a line of the list.
+            """
+            nonlocal line, cursor_line
+            if shown:
+                if cursor == name:
+                    cursor_line = line
+                line += 1
+            if has_children:
+                return parent.add(label, data=name, expand=name not in self._folded)
+            return parent.add_leaf(Text.assemble("  ", label), data=name)
+
+        def add_record(parent: TreeNode[Record | str], label: Text, record: Record, *, shown: bool) -> None:
+            """Add the line of a record; *shown* = its group is open, so the record takes a line of the list."""
+            nonlocal line, cursor_line
+            parent.add_leaf(label, data=record)
+            if shown:
+                if cursor == record_key(record):
+                    cursor_line = line
+                line += 1
+
+        label = Text.assemble("Procedures", (f" {len(procedures)}", "dim"))
+        node = add_group(tree.root, "Procedures", label, has_children=bool(procedures))
+        number_width = max((len(str(procedure.number)) for procedure in procedures), default=1)
+        for procedure in procedures:
+            # The title is a Text: Tree would read square brackets in a str as markup.
+            label = Text.assemble(
+                "● " if procedure.changed else "  ",  # RecordTree colours the mark
+                (f"{procedure.number:>{number_width}} ", "dim"),
+                procedure.title,
+            )
+            add_record(node, label, procedure, shown="Procedures" not in self._folded)
+        # The mark stands where a group has its fold icon.
+        label = Text.assemble("● " if rejected.changed else "  ", "Rejected ideas", (f" {rejected.count}", "dim"))
+        add_record(tree.root, label, rejected, shown=True)
+        tasks_node = add_group(tree.root, "Tasks", Text.assemble("Tasks", (f" {len(tasks)}", "dim")), has_children=bool(tasks))
+        tasks_open = "Tasks" not in self._folded
+        number_width = max((len(str(task.number)) for task in tasks), default=1)
         for status, group in groupby(tasks, key=lambda task: task.status):
             tasks_of_status = list(group)
-            is_open = status not in self._folded
-            node = tree.root.add(Text.assemble(status, (f" {len(tasks_of_status)}", "dim")), data=status, expand=is_open)
-            if cursor_data == status:
-                cursor_line = line
-            line += 1
+            is_open = tasks_open and status not in self._folded
+            label = Text.assemble(status, (f" {len(tasks_of_status)}", "dim"))
+            node = add_group(tasks_node, status, label, has_children=True, shown=tasks_open)
             for task in tasks_of_status:
-                # The title is a Text: Tree would read square brackets in a str as markup.
                 label = Text.assemble(
-                    "● " if task.changed else "  ",  # TaskTree colours the mark
+                    "● " if task.changed else "  ",  # RecordTree colours the mark
                     (f"{task.number:>{number_width}} ", "dim"),
                     # A closed task shows how its work ended; `?` stands for a header that names no result.
                     ({"done": "✓ ", "dropped": "✗ ", None: "? "}[task.result], "dim") if status == "closed" else "",
                     task.title,
                 )
-                node.add_leaf(label, data=task)
-                if not is_open:
-                    continue  # a task in a folded group has no line
-                if first_line is None:
+                if is_open and first_line is None:
                     first_line = line
-                if isinstance(cursor_data, Task) and task.number == cursor_data.number:
-                    cursor_line = line
-                line += 1
-        target_line = first_line if cursor_line is None else cursor_line
-        if target_line is None:
-            self._show_task(None)
-        else:
-            tree.move_cursor_to_line(target_line)
+                add_record(node, label, task, shown=is_open)
+        target_line = cursor_line if cursor_line is not None else first_line if first_line is not None else 0
+        tree.move_cursor_to_line(target_line)
 
     def action_focus_list(self) -> None:
-        """Move the keyboard from the text of a task back to the list of tasks."""
+        """Move the keyboard from the text of a record back to the list."""
         self.query_one(Tree).focus()
 
-    def on_tree_node_highlighted(self, event: Tree.NodeHighlighted[Task | str]) -> None:
-        """Show the task under the cursor; a status under the cursor empties the pane."""
-        self._show_task(event.node.data if isinstance(event.node.data, Task) else None)
+    def on_tree_node_highlighted(self, event: Tree.NodeHighlighted[Record | str]) -> None:
+        """Show the record under the cursor; a group under the cursor empties the pane."""
+        self._show(None if isinstance(event.node.data, str) else event.node.data)
 
-    def on_tree_node_selected(self, event: Tree.NodeSelected[Task | str]) -> None:
-        """Enter on a task reads it again and moves the keyboard to its text, where the arrow and page keys scroll it."""
-        if isinstance(event.node.data, Task):
-            self._show_task(event.node.data)
+    def on_tree_node_selected(self, event: Tree.NodeSelected[Record | str]) -> None:
+        """Enter on a record reads it again and moves the keyboard to its text, where the arrow and page keys scroll it."""
+        if event.node.data is not None and not isinstance(event.node.data, str):
+            self._show(event.node.data)
             self.query_one("#task").focus()
 
-    def on_tree_node_expanded(self, event: Tree.NodeExpanded[Task | str]) -> None:
-        """Remember that the user opened a status, so a reload keeps it open."""
+    def on_tree_node_expanded(self, event: Tree.NodeExpanded[Record | str]) -> None:
+        """Remember that the user opened a group, so a reload keeps it open."""
         self._folded.discard(str(event.node.data))
 
-    def on_tree_node_collapsed(self, event: Tree.NodeCollapsed[Task | str]) -> None:
-        """Remember that the user folded a status, so a reload keeps it folded."""
+    def on_tree_node_collapsed(self, event: Tree.NodeCollapsed[Record | str]) -> None:
+        """Remember that the user folded a group, so a reload keeps it folded."""
         self._folded.add(str(event.node.data))
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:  # noqa: ARG002  # Textual sets the signature; the answer depends on the action alone
         """Hide and turn off a key where it has nothing to do.
 
-        `e` without a task under the cursor, `m` on a task without a move in the menu, `C` on a task with nothing to
-        commit, `d` on a task with nothing to compare, and the keys of the changes outside the diff view.
+        `e` without a file under the cursor, `m` on a record without a move in the menu, `C` on a record with nothing to
+        commit, `d` on a record with nothing to compare, and the keys of the changes outside the diff view.
         """
         if action == "edit":
-            return self._status is not None
+            return self._editable
         if action == "move":
             return self._status in MENU_MOVES
         if action == "commit":
@@ -475,36 +523,57 @@ class PlankitApp(App[None]):
             return self._shown[1]
         return True
 
-    def action_commit(self) -> None:
-        """Commit the uncommitted changes of the task under the cursor to the store's history, with the message `saved`.
+    def _cursor_record(self) -> Record | None:
+        """Return the record under the cursor of the list; None on a group or on an empty list."""
+        node = self.query_one(RecordTree).cursor_node
+        if node is None or node.data is None or isinstance(node.data, str):
+            return None
+        return node.data
 
-        The task is committed as it is on disk, in a thread: see `_run_job`.
+    def action_commit(self) -> None:
+        """Commit the uncommitted changes of the record under the cursor to the store's history, with the message `saved`.
+
+        The record is committed as it is on disk, in a thread: see `_run_job`.
         """
-        node = self.query_one(Tree).cursor_node
-        if node is None or not isinstance(node.data, Task):
+        record = self._cursor_record()
+        if record is None:
             return
-        number = node.data.number
+        name = (
+            f"Task {record.number}"
+            if isinstance(record, Task)
+            else f"Procedure {record.number}"
+            if isinstance(record, Procedure)
+            else "Rejected ideas"
+        )
+        has, is_ = ("have", "are") if isinstance(record, RejectedIdeas) else ("has", "is")
 
         def commit(project_name: str) -> Notice:
-            report = self._core.commit_tasks(project_name, [number], "saved")
-            if report is None:  # the task was committed, or its change undone, after the TUI last showed it
-                return f"Task {number} has no changes to commit", "information"
-            return self._commit_notice(f"Task {number} committed", report)
+            if isinstance(record, Task):
+                report = self._core.commit_tasks(project_name, [record.number], "saved")
+            elif isinstance(record, Procedure):
+                report = self._core.commit_procedures(project_name, [record.number], "saved")
+            else:
+                report = self._core.commit_rejected(project_name, "saved")
+            if report is None:  # the record was committed, or its change undone, after the TUI last showed it
+                return f"{name} {has} no changes to commit", "information"
+            return self._commit_notice(f"{name} committed", report)
 
-        self._run_job(number, f"Committing task {number}…", f"Task {number} is not committed", commit, follow=False)
+        self._run_job(record_key(record), f"Committing {name.lower()}…", f"{name} {is_} not committed", commit, follow=False)
 
     def action_edit(self) -> None:
-        """Open the file of the task under the cursor in the user's editor, then list the tasks again from disk.
+        """Open the file of the record under the cursor in the user's editor, then list the records again from disk.
 
         The editor is the command in `$VISUAL`, or else in `$EDITOR`, with its arguments, such as `code --wait`. The
         TUI gives the terminal to the editor until the command ends. With an editor that returns at once, such as `code`
-        without `--wait`, the TUI shows the task as it was before the edit. While a change of the task runs, the key
-        does nothing: a move would take the file away from the editor, and a save would then make a second file.
+        without `--wait`, the TUI shows the record as it was before the edit. While a change of the record runs, the key
+        does nothing: a move would take the file away from the editor, and a save would then make a second file. A
+        missing file of rejected ideas is not opened: an agent creates it with the heading and the warning to agents
+        that it must start with.
         """
-        node = self.query_one(Tree).cursor_node
-        if self._project_name is None or node is None or not isinstance(node.data, Task):
+        record = self._cursor_record()
+        if self._project_name is None or record is None or not self._editable:
             return
-        if self._job_runs(self._project_name, node.data.number):
+        if self._job_runs(self._project_name, record_key(record)):
             return
         try:
             editor = shlex.split(os.environ.get("VISUAL") or os.environ.get("EDITOR") or "")
@@ -515,9 +584,17 @@ class PlankitApp(App[None]):
             self.notify("Set $EDITOR to your editor's command, such as `vim` or `code --wait`.", severity="error", markup=False)
             return
         try:
-            file = self._core.task_file(self._project_name, node.data.number)
+            if isinstance(record, Task):
+                file = self._core.task_file(self._project_name, record.number)
+            elif isinstance(record, Procedure):
+                file = self._core.procedure_file(self._project_name, record.number)
+            else:
+                file = self._core.rejected_file(self._project_name)
         except PlankitError as e:
             self.notify(str(e), severity="error", markup=False)
+            return
+        if not file.exists():  # another session deleted the rejected ideas after the TUI showed them
+            self.notify(f"{file} is missing now. Press r to see it.", severity="error", markup=False)
             return
         try:
             with self.suspend():
@@ -539,7 +616,7 @@ class PlankitApp(App[None]):
         if self._project_name is None or node is None or not isinstance(node.data, Task) or source not in MENU_MOVES:
             return
         number = node.data.number
-        if self._job_runs(self._project_name, number):
+        if self._job_runs(self._project_name, ("task", number)):
             return
 
         def move(target: Status, reason: str | None, result: Result | None) -> None:
@@ -552,13 +629,15 @@ class PlankitApp(App[None]):
                     return f"Task {number} moved to {target}, without a commit: its changes wait for C", "information"
                 return self._commit_notice(f"Task {number} moved to {target}", report.commit)
 
-            self._run_job(number, f"Moving task {number} to {target}…", f"Task {number} is not moved", change, follow=True)
+            key = ("task", number)
+            self._run_job(key, f"Moving task {number} to {target}…", f"Task {number} is not moved", change, follow=True)
 
         def delete() -> None:
             def change(project_name: str) -> Notice:
                 return self._commit_notice(f"Finding {number} deleted", self._core.delete_finding(project_name, number))
 
-            self._run_job(number, f"Deleting finding {number}…", f"Finding {number} is not deleted", change, follow=False)
+            key = ("task", number)
+            self._run_job(key, f"Deleting finding {number}…", f"Finding {number} is not deleted", change, follow=False)
 
         def on_reason(reason: str | None) -> None:
             if reason is not None:
@@ -576,19 +655,19 @@ class PlankitApp(App[None]):
 
         self.push_screen(MoveMenu(number, MENU_MOVES[source]), on_pick)  # type: ignore[unused-awaitable]  # Textual opens the screen without an await; nothing here waits for it
 
-    def _job_runs(self, project_name: str, number: int) -> bool:
-        """Return whether a change of the numbered task of the project runs now."""
-        return any(job.project_name == project_name and job.number == number for job in self._jobs.values())
+    def _job_runs(self, project_name: str, key: RecordKey) -> bool:
+        """Return whether a change of the record of the project runs now."""
+        return any(job.project_name == project_name and job.key == key for job in self._jobs.values())
 
-    def _run_job(self, number: int, running: str, failed: str, change: Callable[[str], Notice], *, follow: bool) -> None:
-        """Run *change* of the numbered task of the project on the screen in a thread; `on_worker_state_changed` shows its notice.
+    def _run_job(self, key: RecordKey, running: str, failed: str, change: Callable[[str], Notice], *, follow: bool) -> None:
+        """Run *change* of the record of the project on the screen in a thread; `on_worker_state_changed` shows its notice.
 
         *change* takes the project's name. A commit also pushes, and a remote may answer late, so the TUI takes keys
         meanwhile and says *running*. A `PlankitError` of *change* becomes the notice *failed* with the error. While a
-        change of a task runs, a new change of that task is dropped, and a change of another task waits for its end.
+        change of a record runs, a new change of that record is dropped, and a change of another record waits for its end.
         """
         project_name = self._project_name
-        if project_name is None or self._job_runs(project_name, number):
+        if project_name is None or self._job_runs(project_name, key):
             return
         self.notify(running, markup=False)
 
@@ -602,7 +681,7 @@ class PlankitApp(App[None]):
                     return f"{failed}: {e}", "error"
 
         # `exit_on_error=False`: by default an error raised in a worker closes the TUI.
-        self._jobs[self.run_worker(run, thread=True, exit_on_error=False)] = StoreJob(project_name, number, follow)
+        self._jobs[self.run_worker(run, thread=True, exit_on_error=False)] = StoreJob(project_name, key, follow)
 
     @staticmethod
     def _commit_notice(done: str, report: CommitReport | None) -> Notice:
@@ -612,9 +691,9 @@ class PlankitApp(App[None]):
         return done, "information"
 
     def on_worker_state_changed(self, event: Worker.StateChanged) -> None:
-        """Show the notice of a change that `_run_job` started, then list the tasks again, so the list shows the change.
+        """Show the notice of a change that `_run_job` started, then list the records again, so the list shows the change.
 
-        The tasks are listed again only while the project of the change is still on the screen. The cursor follows a
+        The records are listed again only while the project of the change is still on the screen. The cursor follows a
         moved task to its new status only while it is still on that task: a push may end the move seconds later, when
         the user has gone on to another task.
         """
@@ -628,14 +707,14 @@ class PlankitApp(App[None]):
         if job.project_name == self._project_name:
             # The first screen holds the list; a dialog may be open on top of it.
             node = self.screen_stack[0].query_one(Tree).cursor_node
-            on_task = node is not None and isinstance(node.data, Task) and node.data.number == job.number
-            self._load(job.project_name, job.number if job.follow and on_task else None)
+            data = node.data if node is not None else None
+            on_record = isinstance(data, Task | Procedure | RejectedIdeas) and record_key(data) == job.key
+            self._load(job.project_name, job.key[1] if job.follow and on_record else None)
 
     def action_toggle_diff(self) -> None:
-        """Switch the right pane between the text of a task and its diff, for the task under the cursor and the tasks after it."""
+        """Switch the right pane between the text of a record and its diff, for the record under the cursor and the next ones."""
         self._diff_view = not self._diff_view
-        node = self.query_one(Tree).cursor_node
-        self._show_task(node.data if node is not None and isinstance(node.data, Task) else None)
+        self._show(self._cursor_record())
 
     def action_scroll_to_change(self, direction: int) -> None:
         """Scroll the diff to the nearest change that starts below the top of the pane, or above it when *direction* is -1.
@@ -653,28 +732,39 @@ class PlankitApp(App[None]):
         if target is not None:
             pane.scroll_to(y=target, animate=False)
 
-    def _show_task(self, task: Task | None) -> None:
-        """Read the task from disk and show it in the right pane; None empties the pane.
+    def _show(self, record: Record | None) -> None:  # noqa: PLR0915  # one pane shows three kinds of records, as text or as diff
+        """Read the record from disk and show it in the right pane; None empties the pane.
 
-        The pane shows the task's header and its Markdown. In the diff view, a task that has a diff is shown as the
-        source of its whole file: a removed line with `-`, an added line with `+`, each in its colour. The task is found
-        by its number, so a task that another session moved to another status is still shown.
+        The pane shows the record's header, which only a task has, and its Markdown. In the diff view, a record that
+        has a diff is shown as the source of its whole file: a removed line with `-`, an added line with `+`, each in
+        its colour. A task is found by its number, so a task that another session moved to another status is still
+        shown. A missing file of rejected ideas shows a line that says so.
         """
         title, header, body, diff = None, "", "", None
         self._has_changes = False
+        self._editable = False
         self._status = None
-        if task is not None and self._project_name is not None:
+        if record is not None and self._project_name is not None:
+            content: RecordContent | None = None
             try:
-                content = self._core.read_task(self._project_name, task.number)
+                if isinstance(record, Task):
+                    content = self._core.read_task(self._project_name, record.number)
+                elif isinstance(record, Procedure):
+                    content = self._core.read_procedure(self._project_name, record.number)
+                else:
+                    content = self._core.read_rejected(self._project_name)
             except PlankitError as e:
                 self.notify(str(e), severity="error", markup=False)
-            else:
-                title = Content(f"{content.file.parent.name}/{content.file.name}")
+            if content is not None:
+                place = "" if isinstance(record, RejectedIdeas) else f"{content.file.parent.name}/"
+                title = Content(f"{place}{content.file.name}")
                 header = " · ".join(content.header.splitlines())
-                body = content.body
+                body = "*No rejected ideas yet.*" if content.missing else content.body
                 diff = content.diff
                 self._has_changes = content.changed
-                self._status = content.file.parent.name
+                self._editable = not content.missing
+                if isinstance(record, Task):
+                    self._status = content.file.parent.name
         self._has_diff = diff is not None
         shows_diff = self._diff_view and diff is not None
         # The first screen holds the pane. `self.query_one` searches the screen on top, and that is a dialog when a
@@ -710,7 +800,7 @@ class PlankitApp(App[None]):
                 previous_kind = kind
             diff_box.mount(*blocks)  # type: ignore[unused-awaitable]  # Textual adds the lines without an await; nothing here waits for it
         self.refresh_bindings()  # Textual asks `check_action` again only now: a move of the cursor changes no focus
-        shown = (task.number if task is not None else None, shows_diff)
+        shown = (record_key(record) if record is not None else None, shows_diff)
         if shown != self._shown:
             self._shown = shown
             pane.scroll_home(animate=False)

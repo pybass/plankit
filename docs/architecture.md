@@ -61,8 +61,8 @@ The rules that guide a change to the code. What plankit does is in the
 
 - The TUI is built on Textual. The CLI imports it with `lazy from`, so
   Textual loads only when the TUI opens, and the commands stay fast.
-- The TUI keeps no copy of the store. It asks `Core` for a task each
-  time it shows the task, and for the list of tasks on a reload: another
+- The TUI keeps no copy of the store. It asks `Core` for a record each
+  time it shows the record, and for the lists on a reload: another
   session may change or move a task at any moment.
 - A `PlankitError` in the TUI becomes a message on the screen, never an
   exit.

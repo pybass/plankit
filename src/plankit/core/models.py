@@ -111,7 +111,7 @@ class Task:
 
     @staticmethod
     def heading_in(text: str) -> str:
-        """Return the first heading in the text of a task file, or an empty string when the text has none."""
+        """Return the first heading in the text of a task or procedure file, or an empty string when the text has none."""
         return next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), "")
 
     @staticmethod
@@ -121,7 +121,7 @@ class Task:
         None when the text has no header, when the header has no such line, or when the line holds another word than
         `done` or `dropped`: the user may edit the file by hand.
         """
-        end = TaskContent.header_end(text)
+        end = RecordContent.header_end(text)
         for line in text[4:end].splitlines() if end is not None else ():
             if line.startswith("result:"):
                 value = line.removeprefix("result:").strip()
@@ -148,8 +148,34 @@ class Task:
 
 
 @dataclass(frozen=True, slots=True)
+class Procedure:
+    """One procedure in the list of a project's procedures, as `Core.list_procedures` found it."""
+
+    number: int
+    title: str  # the procedure's heading, or the slug of its file while the procedure has none
+    file: Path
+    changed: bool  # the store has uncommitted changes in the procedure
+
+
+@dataclass(frozen=True, slots=True)
+class RejectedIdeas:
+    """The project's file of rejected ideas, as `Core.rejected_ideas` found it."""
+
+    count: int  # the entries in the file; 0 while the file is missing
+    changed: bool  # the store has uncommitted changes in the file, its deletion included
+
+    @staticmethod
+    def count_in(text: str) -> int:
+        """Return the number of entries in the text of the file: the list items that start with a number in bold, as `- **7.`.
+
+        An entry may wrap over several lines, so the lines are not counted.
+        """
+        return len(re.findall(r"^- \*\*\d+\.", text, re.MULTILINE))
+
+
+@dataclass(frozen=True, slots=True)
 class DiffLine:
-    """One line of the comparison of two texts of a task file."""
+    """One line of the comparison of two texts of a file in the store."""
 
     kind: Literal["same", "removed", "added"]
     text: str  # the line without its line break
@@ -174,18 +200,21 @@ class DiffLine:
 
 
 @dataclass(frozen=True, slots=True)
-class TaskContent:
-    """What the file of a task held when `Core.read_task` read it."""
+class RecordContent:
+    """What the file of a task, of a procedure, or of the rejected ideas held when `Core` read it for the TUI."""
 
-    file: Path  # where the task is now; another session may have moved it since it was listed
-    header: str  # the lines between the two `---` marks; empty when the file has no header
+    file: Path  # where the record is now; another session may have moved a task since it was listed
+    header: str  # the lines between the two `---` marks; empty when the file has no header, as a procedure has none
     body: str  # the Markdown after the header
     # The whole file, header included, against its text in the store's last commit. None = nothing to compare: the
-    # lines are the same, or the task was never committed.
+    # lines are the same, or the file was never committed.
     diff: tuple[DiffLine, ...] | None
-    # The store has uncommitted changes in the task. True also where `diff` is None: for a task that was never
-    # committed, for one that was moved without a commit, and for a change in the last line break alone.
+    # The store has uncommitted changes in the file. True also where `diff` is None: for a file that was never
+    # committed, for a task that was moved without a commit, and for a change in the last line break alone.
     changed: bool
+    # The file does not exist; only the file of rejected ideas may be missing: while the project has no rejected idea,
+    # or after a deletion. The text is then empty.
+    missing: bool = False
 
     @staticmethod
     def header_end(text: str) -> int | None:
