@@ -286,12 +286,14 @@ plankit
 ```
 
 The left side lists the current project's `Rules`, `Procedures` by
-number, `Rejected ideas`, and `Tasks` by status, the latest change
-first. `Rules` and `Rejected ideas` are one line each, with the number
-of entries, and show the whole file. `Procedures`, `paused`, and
-`closed` are folded until you open them. In `closed`, `✓` marks a done
-task and `✗` a dropped one. A `●` marks a record with uncommitted
-changes. The right side shows the selected record.
+number, and `Rejected ideas`, then the tasks by status, the latest
+change first. `Rules` and `Rejected ideas` are one line each, with the
+number of entries, and show the whole file. `Procedures`, `Paused`, and
+`Closed` are folded until you open them. The circle of a status fills
+from `○` new to `●` doing, and `Inbox` has its own colour, because it
+waits for your word. In `Closed`, `✓` marks a done task and `✗` a
+dropped one. A `*` marks a record with uncommitted changes. The right
+side shows the selected record.
 
 | Key     | What it does                                                  |
 | ------- | ------------------------------------------------------------- |

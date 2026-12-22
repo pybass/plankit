@@ -10,6 +10,7 @@ from pathlib import Path
 from threading import Lock
 from typing import ClassVar
 
+from rich.segment import Segment
 from rich.style import Style
 from rich.table import Table
 from rich.text import Text
@@ -20,6 +21,7 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.content import Content
 from textual.notifications import SeverityLevel
 from textual.screen import ModalScreen
+from textual.strip import Strip
 from textual.widgets import Footer, Input, Markdown, OptionList, Static, Tree
 from textual.widgets.tree import TreeNode
 from textual.worker import Worker, WorkerState
@@ -210,26 +212,111 @@ class ProjectPicker(ModalScreen[str | None]):
 
 
 class RecordTree(Tree[Record | str]):
-    """The list of records, where a node holds a record, or the name of a group: `Procedures`, `Tasks`, or a status.
+    """The list of records, where a node holds a record, the name of a group (`Procedures` or a status), or None for the gap.
 
-    It draws the mark of a record with uncommitted changes in a colour of the theme, so the mark is seen in a light
-    theme too.
+    The gap is the empty line above the tasks; the cursor passes over it. Each line fills the width of the list: an icon
+    and a count for a group and for the rejected ideas and the rules, a cut title for a task and a procedure. The colours
+    come from the theme: one for what waits for the user's word, one for the statuses of open tasks.
     """
 
-    COMPONENT_CLASSES: ClassVar[set[str]] = {"task-tree--mark"}
+    # Plain Unicode, so that no special font is needed. The circle fills as a task goes from `new` to `doing`.
+    ICONS: ClassVar[dict[str, str]] = {
+        "rules": "§",
+        "Procedures": "≡",
+        "rejected": "⊘",
+        "doing": "●",
+        "approved": "◕",
+        "planning": "◔",
+        "new": "○",
+        "inbox": "↓",
+        "paused": "‖",
+        "closed": "✓",
+    }
+
+    COMPONENT_CLASSES: ClassVar[set[str]] = {"record-tree--waiting", "record-tree--open"}
 
     DEFAULT_CSS = """
-    RecordTree > .task-tree--mark {
+    RecordTree > .record-tree--waiting {
         color: $text-warning;
+    }
+    RecordTree > .record-tree--open {
+        color: $text-primary;
+    }
+    /* In an ANSI theme, Textual draws no cursor in a list without the focus. */
+    RecordTree:ansi:blur > .tree--cursor {
+        color: $primary;
+        background: ansi_default;
+        text-style: underline;
+    }
+    /* The blue of many dark terminals is too dark for text on their background. */
+    RecordTree:ansi:dark > .record-tree--open, RecordTree:ansi:dark:blur > .tree--cursor {
+        color: ansi_bright_blue;
+    }
+    /* `ansi-light` takes its colours from the terminal, and the white that Textual gives the cursor's text may be a grey
+       there. The reverse of blue text has the terminal's background as its text. */
+    RecordTree:ansi:light:focus > .tree--cursor {
+        color: $primary;
+        background: ansi_default;
+        text-style: reverse;
     }
     """
 
-    def render_label(self, node: TreeNode[Record | str], base_style: Style, style: Style) -> Text:
-        """Colour the mark of a record with uncommitted changes; the colours of the cursor's line win over it."""
-        label = super().render_label(node, base_style, style)
-        if isinstance(node.data, Task | Procedure | EntryList) and node.data.changed:
-            # The mark is the first character: the line of a record has no fold icon before its label.
-            label.stylize_before(self.get_component_rich_style("task-tree--mark", partial=True), 0, 1)
+    def validate_cursor_line(self, value: int) -> int:
+        """Keep the cursor inside the list, and move it past the gap in the direction it goes."""
+        line = super().validate_cursor_line(value)
+        node = self.get_node_at_line(line)
+        if node is not None and node.data is None:
+            return line + 1 if line > self.cursor_line else line - 1
+        return line
+
+    def get_label_width(self, node: TreeNode[Record | str]) -> int:  # noqa: ARG002  # Textual sets the signature; no label is wider than the list
+        """Return 0: `render_label` fits each label to the list, so the list never scrolls sideways."""
+        return 0
+
+    def render_line(self, y: int) -> Strip:
+        """Draw the gap as an empty line that takes no click, and the cursor over the indent of a record too."""
+        line = y + self.scroll_offset.y
+        node = self.get_node_at_line(line)
+        if node is not None and node.data is None:
+            return Strip.blank(self.size.width, self.rich_style)
+        strip = super().render_line(y)
+        if line == self.cursor_line and node is not None and node.parent is not self.root:
+            style = self.get_component_rich_style("tree--cursor") + Style(meta={"line": line})
+            return Strip([Segment("  ", style), *strip.crop(2)])
+        return strip
+
+    def render_label(self, node: TreeNode[Record | str], base_style: Style, style: Style) -> Text:  # noqa: ARG002  # Textual sets the signature; the label has no part in the base style
+        """Lay out one line of the list; the line of the cursor has one colour."""
+        data = node.data
+        on_cursor = node is self.cursor_node
+        dim = Style() if on_cursor else Style(dim=True)
+        waiting_style, open_style = (
+            Style() if on_cursor else self.get_component_rich_style(f"record-tree--{name}", partial=True)
+            for name in ("waiting", "open")
+        )
+        title = Text.assemble(node.label)
+        if on_cursor:
+            title = Text(title.plain)
+        if isinstance(data, Task | Procedure):
+            left = Text("* " if data.changed else "  ", waiting_style)
+            right = Text("  ")
+            width = self.size.width - 2  # the indent
+        else:
+            key = data.entries if isinstance(data, EntryList) else str(data)
+            count = data.count if isinstance(data, EntryList) else len(node.children)
+            if node.allow_expand:
+                # The `toggle` in the meta makes a click on the arrow fold the group.
+                left = Text.assemble(("▾ " if node.is_expanded else "▸ ", dim + Style.from_meta({"toggle": True})))
+            else:
+                left = Text.assemble(("* " if isinstance(data, EntryList) and data.changed else "  ", waiting_style))
+            tone = waiting_style if key == "inbox" else open_style if key in {"doing", "approved", "planning", "new"} else None
+            left.append(f"{self.ICONS[key]} ", dim if tone is None else tone)
+            title.stylize(tone if tone is not None else dim if count == 0 else Style())
+            right = Text(f" {count}  ", dim)
+            width = self.size.width
+        title.truncate(max(1, width - left.cell_len - right.cell_len), overflow="ellipsis", pad=True)
+        label = Text.assemble(left, title, right)
+        label.stylize_before(style)
         return label
 
 
@@ -277,7 +364,6 @@ class PlankitApp(App[None]):
         min-width: 30;
         max-width: 70;
         border: round $foreground 20%;
-        scrollbar-size-horizontal: 0;  /* no bar; the list still scrolls sideways */
     }
     #task {
         width: 1fr;
@@ -318,8 +404,8 @@ class PlankitApp(App[None]):
         self._core = core
         self._start_task = task  # the number of the task the cursor starts on; None = the first task of the list
         self._project_name: str | None = None  # the project on the screen; None until one is chosen
-        # The groups folded away in the list: `Procedures`, `Tasks`, or a status. Not `_closed`: Textual keeps its own
-        # state under that name.
+        # The groups folded away in the list: `Procedures` or a status. Not `_closed`: Textual keeps its own state under
+        # that name.
         self._folded = {"Procedures", "paused", "closed"}
         self._diff_view = False  # the user turned the diff view on; it holds from record to record
         self._has_diff = False  # the record in the right pane has something to compare
@@ -426,7 +512,7 @@ class PlankitApp(App[None]):
                     self.notify(str(e), severity="warning", markup=False)
             else:
                 cursor_data = cursor_task
-                self._folded -= {"Tasks", cursor_task.status}
+                self._folded.discard(cursor_task.status)
         cursor = cursor_data if cursor_data is None or isinstance(cursor_data, str) else record_key(cursor_data)
         tree.border_title = Content(project_name)
         # Without a cursor, the move to a task below always tells the app to show that task, also when the line is the same.
@@ -435,21 +521,16 @@ class PlankitApp(App[None]):
         line = 0  # the line of the list that the next node takes
         first_line = cursor_line = None
 
-        def add_group(
-            parent: TreeNode[Record | str], name: str, label: Text, *, has_children: bool, shown: bool = True
-        ) -> TreeNode[Record | str]:
-            """Add the node of a group; an empty group is a leaf, with spaces in place of the fold icon.
-
-            *shown* = the group's parent is open, so the group takes a line of the list.
-            """
+        def add_group(name: str, *, has_children: bool) -> TreeNode[Record | str]:
+            """Add the line of a group; an empty group is a leaf, so it has no arrow."""
             nonlocal line, cursor_line
-            if shown:
-                if cursor == name:
-                    cursor_line = line
-                line += 1
+            if cursor == name:
+                cursor_line = line
+            line += 1
+            label = Text(name.capitalize())
             if has_children:
-                return parent.add(label, data=name, expand=name not in self._folded)
-            return parent.add_leaf(Text.assemble("  ", label), data=name)
+                return tree.root.add(label, data=name, expand=name not in self._folded)
+            return tree.root.add_leaf(label, data=name)
 
         def add_record(parent: TreeNode[Record | str], label: Text, record: Record, *, shown: bool) -> None:
             """Add the line of a record; *shown* = its group is open, so the record takes a line of the list."""
@@ -460,41 +541,28 @@ class PlankitApp(App[None]):
                     cursor_line = line
                 line += 1
 
-        def add_entry_list(entry_list: EntryList) -> None:
-            """Add the one line that stands for all rejected ideas or for all rules."""
-            # The mark stands where a group has its fold icon.
-            mark = "● " if entry_list.changed else "  "
-            label = Text.assemble(mark, ENTRIES_NAMES[entry_list.entries], (f" {entry_list.count}", "dim"))
-            add_record(tree.root, label, entry_list, shown=True)
-
-        add_entry_list(rules)
-        label = Text.assemble("Procedures", (f" {len(procedures)}", "dim"))
-        node = add_group(tree.root, "Procedures", label, has_children=bool(procedures))
+        # RecordTree adds the icons, the counts, the marks of a change, and the colours of the groups.
+        add_record(tree.root, Text(ENTRIES_NAMES["rules"]), rules, shown=True)
+        node = add_group("Procedures", has_children=bool(procedures))
         number_width = max((len(str(procedure.number)) for procedure in procedures), default=1)
         for procedure in procedures:
             # The title is a Text: Tree would read square brackets in a str as markup.
-            label = Text.assemble(
-                "● " if procedure.changed else "  ",  # RecordTree colours the mark
-                (f"{procedure.number:>{number_width}} ", "dim"),
-                procedure.title,
-            )
+            label = Text.assemble((f"{procedure.number:>{number_width}} ", "dim"), procedure.title.replace("`", ""))
             add_record(node, label, procedure, shown="Procedures" not in self._folded)
-        add_entry_list(rejected)
-        tasks_node = add_group(tree.root, "Tasks", Text.assemble("Tasks", (f" {len(tasks)}", "dim")), has_children=bool(tasks))
-        tasks_open = "Tasks" not in self._folded
+        add_record(tree.root, Text(ENTRIES_NAMES["rejected"]), rejected, shown=True)
+        if tasks:
+            tree.root.add_leaf("", data=None)  # the gap
+            line += 1
         number_width = max((len(str(task.number)) for task in tasks), default=1)
         for status, group in groupby(tasks, key=lambda task: task.status):
-            tasks_of_status = list(group)
-            is_open = tasks_open and status not in self._folded
-            label = Text.assemble(status, (f" {len(tasks_of_status)}", "dim"))
-            node = add_group(tasks_node, status, label, has_children=True, shown=tasks_open)
-            for task in tasks_of_status:
+            is_open = status not in self._folded
+            node = add_group(status, has_children=True)
+            for task in group:
                 label = Text.assemble(
-                    "● " if task.changed else "  ",  # RecordTree colours the mark
                     (f"{task.number:>{number_width}} ", "dim"),
                     # A closed task shows how its work ended; `?` stands for a header that names no result.
                     ({"done": "✓ ", "dropped": "✗ ", None: "? "}[task.result], "dim") if status == "closed" else "",
-                    task.title,
+                    task.title.replace("`", ""),
                 )
                 if is_open and first_line is None:
                     first_line = line
