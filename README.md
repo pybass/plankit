@@ -80,7 +80,8 @@ One task is one file: `tasks/<status>/NNNN-slug.md` in the project's
 folder in the store. The number is the task's id, counted per project,
 so you can say "look at task 18". In any language you may call a task a
 plan, an idea, or a note: "plan 18" is task 18, and "save an idea"
-creates a task.
+creates a task. When the slug no longer fits the task, the agent renames
+the file with `plankit rename`, and the number stays.
 
 A task starts as a short note: an idea or a bug. It may grow into
 decisions and steps, and it keeps the outcome. It holds only what you

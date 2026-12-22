@@ -77,7 +77,8 @@ in the store.
   is `0018-*.md`.
 - `slug` is three to six lowercase words that name the topic, joined by
   hyphens.
-- Never rename the file. Move it only with `plankit move`.
+- Move the file only with `plankit move`, and rename it only with
+  `plankit rename`. See "Renaming the file".
 
 Create every task with `plankit new <slug>`, for example
 `plankit new cache-lost-on-restart`. The command creates the file in
@@ -134,8 +135,8 @@ its `refs`. When the task needs something from a listed task that does
 not exist yet, tell the user. The user decides what to do first.
 
 The first paragraph is the whole body of a fresh task. Later it is the
-summary: keep it true as the task grows. The sections appear only when
-needed, in this order.
+summary. Keep the title and the first paragraph true as the task grows.
+The sections appear only when needed, in this order.
 
 - **Decisions**: what the work will do, as the user agreed it. Say what
   the user will see, not how the code does it. What the work will not do
@@ -197,6 +198,20 @@ say it in fewer and simpler words:
   information comes first, brevity second.
 - This is a rule for the wording. What the agent doing the work can
   decide alone still stays out of the task.
+
+## Renaming the file
+
+The topic of a task may change so much that the file name no longer says
+what the task is about. When you plan this task or carry it out, rename
+the file without asking: `plankit rename 18 <slug>`. Rename any other
+task, or for better wording, only on the user's word: a rename changes
+the path that an editor and other sessions hold.
+
+The command changes only the slug and prints the new path. From then on
+use the new path. Never write to the old one: that would make a second
+file with the same number. The command commits nothing: the new name
+waits for the next commit of the task. Give the old and the new name in
+your reply.
 
 ## Status
 

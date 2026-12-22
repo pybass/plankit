@@ -20,6 +20,7 @@ from plankit.cli.commands import (
     procedure_path,
     rejected_commit,
     rejected_path,
+    rename,
     skill_install,
     skill_show,
     tags,
@@ -36,29 +37,30 @@ app.command(init.run, name="init", sort_key=1)
 app.command(path.run, name="path", sort_key=2)
 app.command(new.run, name="new", sort_key=3)
 app.command(move.run, name="move", sort_key=4)
-app.command(commit.run, name="commit", sort_key=5)
-app.command(delete.run, name="delete", sort_key=6)
+app.command(rename.run, name="rename", sort_key=5)
+app.command(commit.run, name="commit", sort_key=6)
+app.command(delete.run, name="delete", sort_key=7)
 # cyclopts takes the settings of a group of commands on the group itself, not where it is registered.
 procedure_app = App(
     name="procedure",
-    sort_key=7,
+    sort_key=8,
     help="Find, create, and commit this project's procedures: private instructions for jobs that are run many times.",
 )
 procedure_app.command(procedure_path.run, name="path", sort_key=1)
 procedure_app.command(procedure_new.run, name="new", sort_key=2)
 procedure_app.command(procedure_commit.run, name="commit", sort_key=3)
 app.command(procedure_app)
-rejected_app = App(name="rejected", sort_key=8, help="Find and commit this project's rejected ideas: what it does not want.")
+rejected_app = App(name="rejected", sort_key=9, help="Find and commit this project's rejected ideas: what it does not want.")
 rejected_app.command(rejected_path.run, name="path", sort_key=1)
 rejected_app.command(rejected_commit.run, name="commit", sort_key=2)
 app.command(rejected_app)
-app.command(tags.run, name="tags", sort_key=9)
-app.command(config.run, name="config", sort_key=10)
-skill_app = App(name="skill", sort_key=11, help="Print the skill that teaches an agent to work with the tasks, or install it.")
+app.command(tags.run, name="tags", sort_key=10)
+app.command(config.run, name="config", sort_key=11)
+skill_app = App(name="skill", sort_key=12, help="Print the skill that teaches an agent to work with the tasks, or install it.")
 skill_app.command(skill_show.run, name="show", sort_key=1)
 skill_app.command(skill_install.run, name="install", sort_key=2)
 app.command(skill_app)
-app.command(claude_hook.run, name="claude-hook", sort_key=12)
+app.command(claude_hook.run, name="claude-hook", sort_key=13)
 
 
 @app.meta.default

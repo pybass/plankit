@@ -178,7 +178,7 @@ class Core:
         """Return every task of the project by status, the tasks in work first, and the latest change first inside a status.
 
         The time of a task's last change is the time its file was last saved: an edit, also one that is not committed,
-        and a move by `move_task`. Tasks saved at the same moment go by number, the highest first.
+        a move by `move_task`, and a rename by `rename_task`. Tasks saved at the same moment go by number, the highest first.
         Each task says whether the store has uncommitted changes in it, and a closed task names its result. A file that
         is not named as a task is left out. A task with no heading, or with a file that cannot be read, has its slug as
         the title.
@@ -589,6 +589,26 @@ class Core:
                 return task_file
             finally:
                 reservation.unlink()
+
+    def rename_task(self, project_name: str, number: int, slug: str) -> Path:
+        """Replace the words after the number in the name of the numbered task's file, and return the new path.
+
+        The text, the number, and the status stay. Nothing is committed: the next commit of the task takes the new name.
+        The file gets the time of the rename, so `list_tasks` lists the task first in its status. Raises
+        PlankitError when *slug* is not lowercase words or digits joined by hyphens, when the task does not exist, when
+        its number has more than one file, when the file cannot be renamed, or when the project's folder is missing.
+        """
+        task_file = self.task_file(project_name, number)
+        if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", slug):
+            raise PlankitError(f"The slug must be lowercase words joined by hyphens, such as `fix-login-bug`, not `{slug}`.")
+        try:
+            renamed_file = task_file.rename(task_file.with_name(f"{number:04d}-{slug}.md"))
+        except OSError as e:
+            raise PlankitError(f"{task_file}: {e}") from e
+        # Only the order of `list_tasks` depends on the time, so a failure to set it is passed over.
+        with contextlib.suppress(OSError):
+            renamed_file.touch()
+        return renamed_file
 
     def delete_task(self, project_name: str, number: int, *, reason: str | None = None) -> DeleteReport:  # noqa: PLR0915  # one deletion and its rollback share the task's text, the old texts of the changed tasks, and the pathspecs
         """Delete the numbered finding of the project, or its task in `new`, `planning`, or `paused`, and commit the deletion.
