@@ -20,7 +20,7 @@ def run(*, message: Annotated[str, Parameter(alias="-m")], core: params.Injected
         Injected by the launcher.
 
     """
-    report = core.commit_rejected(core.project_name_at(Path.cwd()), message)
+    report = core.commit_entries(core.project_name_at(Path.cwd()), "rejected", message)
     if report is None:
         print("Nothing to commit")
         return

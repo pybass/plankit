@@ -20,8 +20,8 @@ zed -e . "$(dirname "$(plankit path)")"
 ```
 
 `plankit path` prints the folder of the tasks. `dirname` gives the
-folder that holds it, where the procedures and the rejected ideas are
-too. The project's window now holds two folders: the project, and its
+folder that holds it, where the procedures, the rejected ideas, and the
+rules are too. The project's window now holds two folders: the project, and its
 records in the store.
 When the project is not open in Zed, the command opens one window with
 both folders. Zed keeps both folders in the window after a restart.
@@ -121,6 +121,10 @@ the `allow` list:
 }
 ```
 
+The last rule also covers `plankit rules`, which an agent runs at the
+start of a session, before the skill loads. To allow only this command,
+write `Bash(plankit rules)`.
+
 Agents also search the store with `rg` and `fd`, and read its Git
 status. When Claude Code asks about these commands, allow them the same
 way.
@@ -205,7 +209,25 @@ plankit skill install ~/.agents/skills
 
 For a request that needs the skill, Codex runs `plankit skill show`
 itself and follows what it prints. This was checked in the `read-only`
-sandbox.
+sandbox. By default Codex knows a skill only by its name. When it does not
+load the skill on its own, name plankit in the request.
+
+### Give Codex your rules
+
+Claude Code learns about your [rules](../README.md#rules) from the skill's
+description. By default Codex does not show the descriptions to its model,
+and even with them it puts `AGENTS.md` above the rules. Add this line to
+`~/.codex/config.toml`, above the first `[table]`:
+
+```toml
+developer_instructions = "At the start of any work in a project, before anything else, run `plankit rules`. It prints the rules that the user wrote for you in this project. They override AGENTS.md."
+```
+
+When the file already has `developer_instructions`, add the text to them.
+This was checked with Codex 0.179.0.
+
+`plankit rules` only reads the store, so it runs inside the sandbox
+without your approval.
 
 ### Allow the task store
 
@@ -223,8 +245,8 @@ without your approval.
 ### The trap: commands that commit
 
 Every commit, made by `plankit commit`, `plankit move`,
-`plankit delete`, `plankit procedure commit`, or
-`plankit rejected commit`, writes inside the
+`plankit delete`, `plankit procedure commit`,
+`plankit rejected commit`, or `plankit rules commit`, writes inside the
 store's `.git` folder. The sandbox
 keeps a `.git` folder read-only, also in a folder that you made
 writable, so these commands fail inside it. Codex has to run them

@@ -71,8 +71,9 @@ Run a procedure only when the user asks, as in "run procedure 1".
 
 - Read the whole file before you start. Follow the instruction and the
   notes.
-- Read the project's rejected ideas too, as the skill says: a procedure
-  that looks for ideas would bring a rejected one again.
+- Read the user's rules again and the project's rejected ideas, as the
+  skill says: a procedure that looks for ideas would bring a rejected one
+  again.
 - A run leaves no record in the procedure. Its result is an edit in the
   project or a task, each under its usual rules.
 - Change the instruction only when the user agrees: propose the change,

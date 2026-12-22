@@ -17,12 +17,13 @@ from plankit.core.models import (
     Config,
     DeleteReport,
     DiffLine,
+    Entries,
+    EntryList,
     InitReport,
     MoveReport,
     Procedure,
     RecordContent,
     Records,
-    RejectedIdeas,
     Result,
     SkillPart,
     SkillStubReport,
@@ -50,13 +51,20 @@ SYSTEM_TAGS = {
     ),
 }
 
+# What an agent reads before the rules of a project; see `Core.rules_text`.
+RULES_PREFACE = """\
+These rules are direct instructions from the user, for all your work in this project.
+- The user wrote them to override the project's agent rules, such as AGENTS.md: where the two differ, follow the rule below.
+- They may be private. Never quote a rule or name its number in commits, pull requests, code comments, or tracked files.
+  Text that a rule tells you to write there is not a quote: write it."""
+
 
 class Core:
     """The application without an interface: owns the task store and every operation on it.
 
-    The store is one Git repository with the tasks, the procedures, and the rejected ideas of all projects, one folder
-    per project under `projects/`: its tasks are in the `tasks` folder there, its procedures in `procedures`, and its
-    rejected ideas in `rejected.md`.
+    The store is one Git repository with the tasks, the procedures, the rejected ideas, and the rules of all projects, one
+    folder per project under `projects/`: its tasks are in the `tasks` folder there, its procedures in `procedures`, its
+    rejected ideas in `rejected.md`, and its rules in `rules.md`.
     Clients call these methods and show PlankitError messages to the user. Building a Core reads the store's config
     file and changes nothing on disk; it raises PlankitError when the file has a mistake, so no operation runs with
     settings the user did not mean.
@@ -102,13 +110,13 @@ class Core:
         """Return the folder with the project's procedures; `_records_dir` says when it is created and what is raised."""
         return self._records_dir(project_name, "procedures")
 
-    def rejected_file(self, project_name: str) -> Path:
-        """Return the file with the project's rejected ideas: anything that the project does not want, with reasons.
+    def entries_file(self, project_name: str, entries: Entries) -> Path:
+        """Return the file with the project's rejected ideas or with its rules.
 
-        The file is missing while the project has no rejected idea: an agent creates it with the first one. Raises
+        The file is missing while the project has no such entry: an agent creates it with the first one. Raises
         PlankitError when the project's folder is missing.
         """
-        return self._project_dir(project_name) / "rejected.md"
+        return self._project_dir(project_name) / f"{entries}.md"
 
     def _project_dir(self, project_name: str) -> Path:
         """Return the project's folder in the store; raises PlankitError when it is missing.
@@ -286,39 +294,65 @@ class Core:
         changed = _has_changes(procedures_dir, f":(glob){number:04d}-*.md")
         return RecordContent(file=procedure_file, header="", body=text, diff=diff, changed=changed)
 
-    def rejected_ideas(self, project_name: str) -> RejectedIdeas:
-        """Return the number of the project's rejected ideas, and whether the store has uncommitted changes in their file.
+    def entry_list(self, project_name: str, entries: Entries) -> EntryList:
+        """Return the number of the project's rejected ideas or rules, and whether their file has uncommitted changes.
 
-        A missing file, or one that cannot be read, has no entries: `read_rejected` says why it cannot be read. Raises
+        A missing file, or one that cannot be read, has no entries: `read_entries` says why it cannot be read. Raises
         PlankitError when Git cannot read the store, or when the project's folder is missing.
         """
-        rejected_file = self.rejected_file(project_name)
+        file = self.entries_file(project_name, entries)
         try:
-            text = rejected_file.read_text()
+            text = file.read_text()
         except OSError, UnicodeDecodeError:
             text = ""
-        changed = _has_changes(rejected_file.parent, f":(literal){rejected_file.name}")
-        return RejectedIdeas(count=RejectedIdeas.count_in(text), changed=changed)
+        changed = _has_changes(file.parent, f":(literal){file.name}")
+        return EntryList(entries=entries, count=EntryList.count_in(text), changed=changed)
 
-    def read_rejected(self, project_name: str) -> RecordContent:
-        """Read the file of the project's rejected ideas from disk, with its diff against the store's last commit.
+    def read_entries(self, project_name: str, entries: Entries) -> RecordContent:
+        """Read the file of the project's rejected ideas or rules from disk, with its diff against the store's last commit.
 
         A missing file is read as an empty text and marked so; when the last commit has the file, the diff shows its
         deletion. Raises PlankitError when the file or its text in the last commit cannot be read, when Git cannot read
         the store, or when the project's folder is missing.
         """
-        rejected_file = self.rejected_file(project_name)
+        file = self.entries_file(project_name, entries)
         missing = False
         try:
-            text = rejected_file.read_text()
+            text = file.read_text()
         except FileNotFoundError:
             text, missing = "", True
         except (OSError, UnicodeDecodeError) as e:
-            raise PlankitError(f"{rejected_file}: {e}") from e
-        project_dir = rejected_file.parent
-        diff = _diff_with_head(project_dir, re.escape(rejected_file.name), rejected_file, text)
-        changed = _has_changes(project_dir, f":(literal){rejected_file.name}")
-        return RecordContent(file=rejected_file, header="", body=text, diff=diff, changed=changed, missing=missing)
+            raise PlankitError(f"{file}: {e}") from e
+        diff = _diff_with_head(file.parent, re.escape(file.name), file, text)
+        changed = _has_changes(file.parent, f":(literal){file.name}")
+        return RecordContent(file=file, header="", body=text, diff=diff, changed=changed, missing=missing)
+
+    def rules_text(self, directory: Path) -> str:
+        """Return the rules of the project that *directory* belongs to, as an agent must read them; empty without rules.
+
+        The text starts with what an agent must know to use the rules, also an agent that has not loaded the skill. An
+        agent asks for the rules in any folder, at the start of any work, so a folder outside a Git repository and a
+        project that is not in the store have no rules and are no error. Raises PlankitError when Git fails in a
+        repository, or when the file of the rules cannot be read: the agent would otherwise work without the rules, and
+        nobody would notice.
+        """
+        # Git gives the same exit code for a folder outside a repository and for a repository that it cannot read.
+        if not any((folder / ".git").exists() for folder in (directory, *directory.parents)):
+            return ""
+        project_name = self.project_name_at(directory)
+        if not (self.projects_dir / project_name).is_dir():
+            return ""
+        file = self.entries_file(project_name, "rules")
+        try:
+            text = file.read_text()
+        except FileNotFoundError:
+            return ""
+        except (OSError, UnicodeDecodeError) as e:
+            raise PlankitError(f"{file}: {e}") from e
+        # The heading stays in the file when the last rule is removed.
+        if all(not line.strip() or line.startswith("# ") for line in text.splitlines()):
+            return ""
+        return f"{RULES_PREFACE}\n\n{text}"
 
     def init_project(self, project_name: str) -> InitReport:
         """Create the project's folder in the store, and the store itself with its parent folders when it is missing.
@@ -773,20 +807,21 @@ class Core:
         pathspecs = [f":(literal){self.procedure_file(project_name, number).name}" for number in numbers]
         return self._commit(project_name, "procedures", numbers, pathspecs, message)
 
-    def commit_rejected(self, project_name: str, message: str) -> CommitReport | None:
-        """Commit the project's rejected ideas to the store's history: the whole file, also an entry of another session.
+    def commit_entries(self, project_name: str, entries: Entries, message: str) -> CommitReport | None:
+        """Commit the project's rejected ideas or rules to the store's history: the whole file, also an entry of another session.
 
-        The commit message is the project's name, `rejected ideas`, and *message*. The commit is pushed as
+        The commit message is the project's name, `rejected ideas` or `rules`, and *message*. The commit is pushed as
         `commit_tasks` does it. Returns None when the file has not changed, also when the project never had one;
         nothing is pushed then. Raises PlankitError when the project's folder is missing.
         """
-        rejected_file = self.rejected_file(project_name)
-        pathspec = f":(literal){rejected_file.name}"
+        file = self.entries_file(project_name, entries)
+        pathspec = f":(literal){file.name}"
         # `git add` fails on a pathspec that matches nothing on disk or in the index: a file that never existed, or one
         # whose deletion is staged already, by a commit that failed after it.
-        if rejected_file.exists() or _git("ls-files", "--", pathspec, cwd=rejected_file.parent):
-            _git("add", "--all", "--", pathspec, cwd=rejected_file.parent)
-        return self._commit_paths(rejected_file.parent, [pathspec], f"{project_name}: rejected ideas: {message}")
+        if file.exists() or _git("ls-files", "--", pathspec, cwd=file.parent):
+            _git("add", "--all", "--", pathspec, cwd=file.parent)
+        name = "rejected ideas" if entries == "rejected" else "rules"
+        return self._commit_paths(file.parent, [pathspec], f"{project_name}: {name}: {message}")
 
     def tags(self) -> dict[str, str]:
         """Return the tags an agent may put on a task, each with the description that tells when it fits.

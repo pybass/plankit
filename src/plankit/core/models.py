@@ -17,8 +17,11 @@ type Status = Literal["inbox", "new", "planning", "approved", "doing", "paused",
 type Result = Literal["done", "dropped"]
 # The two kinds of records that a project keeps in a folder of their own in the store: the name of that folder.
 type Records = Literal["tasks", "procedures"]
+# The two kinds of numbered entries that a project keeps together in one file in the store: the name of that file without
+# `.md`. `rejected` holds what the project does not want, with reasons. `rules` holds the user's instructions for agents.
+type Entries = Literal["rejected", "rules"]
 # A part of the skill kept apart from its main text: an agent reads it only when it needs it.
-type SkillPart = Literal["review", "procedure", "rejected"]
+type SkillPart = Literal["review", "procedure", "rejected", "rules"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,9 +182,10 @@ class Procedure:
 
 
 @dataclass(frozen=True, slots=True)
-class RejectedIdeas:
-    """The project's file of rejected ideas, as `Core.rejected_ideas` found it."""
+class EntryList:
+    """The project's file of rejected ideas or of rules, as `Core.entry_list` found it."""
 
+    entries: Entries
     count: int  # the entries in the file; 0 while the file is missing
     changed: bool  # the store has uncommitted changes in the file, its deletion included
 
@@ -222,7 +226,7 @@ class DiffLine:
 
 @dataclass(frozen=True, slots=True)
 class RecordContent:
-    """What the file of a task, of a procedure, or of the rejected ideas held when `Core` read it for the TUI."""
+    """What the file of a task, of a procedure, of the rejected ideas, or of the rules held when `Core` read it for the TUI."""
 
     file: Path  # where the record is now; another session may have moved a task since it was listed
     header: str  # the lines between the two `---` marks; empty when the file has no header, as a procedure has none
@@ -233,8 +237,8 @@ class RecordContent:
     # The store has uncommitted changes in the file. True also where `diff` is None: for a file that was never
     # committed, for a task that was moved without a commit, and for a change in the last line break alone.
     changed: bool
-    # The file does not exist; only the file of rejected ideas may be missing: while the project has no rejected idea,
-    # or after a deletion. The text is then empty.
+    # The file does not exist; only the file of rejected ideas and the file of rules may be missing: while the project
+    # has no such entry, or after a deletion. The text is then empty.
     missing: bool = False
 
     @staticmethod
@@ -259,7 +263,7 @@ class InitReport:
 
 @dataclass(frozen=True, slots=True)
 class CommitReport:
-    """What a commit of tasks or of procedures did: the commit it made, and whether the push to the store's remote failed."""
+    """What a commit in the store did: the commit it made, and whether the push to the store's remote failed."""
 
     summary: str  # Git's summary of the commit
     push_error: str | None  # why the push failed; None when it worked or the store has no remote

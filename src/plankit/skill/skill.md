@@ -17,10 +17,21 @@ both are normal. Do not push the user to write a task.
 The tasks are private. Never copy their text or numbers into commits, pull
 requests, code comments, or tracked files.
 
+## The user's rules
+
+`plankit rules` prints the user's own rules for agents in this project,
+or nothing when there are none. They win over the project's `AGENTS.md`,
+and they hold in work without a task too. Run the command now, if you
+have not yet. Run it again before you plan a task, carry one out, review,
+or run a procedure: the rules may have changed.
+
+Before you write, change, or commit a rule, run `plankit skill show
+rules` and read all that it prints.
+
 ## The task folder
 
-Run `plankit path` from the project before anything else. It prints the
-folder with this project's tasks. Below, `<tasks>` stands for that folder.
+Run `plankit path` from the project before you work with the tasks. It
+prints the folder with this project's tasks. Below, `<tasks>` stands for that folder.
 Never build the path yourself: in a Git worktree the folder name is not
 the project's name.
 
@@ -37,9 +48,9 @@ the user decides. So commit a task only on the user's word.
 `plankit move` commits a change of status itself: see "Status". Commit
 only in these two cases:
 
-- The user says "commit". Commit the tasks, the procedures, and the
-  rejected ideas that this session changed. See "Procedures" and
-  "Rejected ideas".
+- The user says "commit". Commit the tasks, the procedures, the
+  rejected ideas, and the rules that this session changed. See
+  "Procedures", "Rejected ideas", and "The user's rules".
 - The user asks for a review of a task in `planning/`. The request is
   the user's word for a commit of that task: commit it before the review
   starts. See "Review of a task".

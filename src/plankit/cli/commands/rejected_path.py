@@ -15,4 +15,4 @@ def run(*, core: params.InjectedCore) -> None:
         Injected by the launcher.
 
     """
-    print(core.rejected_file(core.project_name_at(Path.cwd())))
+    print(core.entries_file(core.project_name_at(Path.cwd()), "rejected"))

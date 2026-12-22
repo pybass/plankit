@@ -21,6 +21,9 @@ from plankit.cli.commands import (
     rejected_commit,
     rejected_path,
     rename,
+    rules_commit,
+    rules_path,
+    rules_show,
     skill_install,
     skill_show,
     tags,
@@ -54,13 +57,18 @@ rejected_app = App(name="rejected", sort_key=9, help="Find and commit this proje
 rejected_app.command(rejected_path.run, name="path", sort_key=1)
 rejected_app.command(rejected_commit.run, name="commit", sort_key=2)
 app.command(rejected_app)
-app.command(tags.run, name="tags", sort_key=10)
-app.command(config.run, name="config", sort_key=11)
-skill_app = App(name="skill", sort_key=12, help="Print the skill that teaches an agent to work with the tasks, or install it.")
+rules_app = App(name="rules", sort_key=10)  # its help is the docstring of its default command
+rules_app.default(rules_show.run)
+rules_app.command(rules_path.run, name="path", sort_key=1)
+rules_app.command(rules_commit.run, name="commit", sort_key=2)
+app.command(rules_app)
+app.command(tags.run, name="tags", sort_key=11)
+app.command(config.run, name="config", sort_key=12)
+skill_app = App(name="skill", sort_key=13, help="Print the skill that teaches an agent to work with the tasks, or install it.")
 skill_app.command(skill_show.run, name="show", sort_key=1)
 skill_app.command(skill_install.run, name="install", sort_key=2)
 app.command(skill_app)
-app.command(claude_hook.run, name="claude-hook", sort_key=13)
+app.command(claude_hook.run, name="claude-hook", sort_key=14)
 
 
 @app.meta.default

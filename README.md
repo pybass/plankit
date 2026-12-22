@@ -9,8 +9,9 @@ A skill teaches the agents to work with them, and a [TUI](#tui) shows
 them in the terminal.
 
 plankit also keeps [procedures](#procedures), private instructions for
-jobs that you run many times, and [rejected ideas](#rejected-ideas), the
-things that a project does not want.
+jobs that you run many times, [rejected ideas](#rejected-ideas), the
+things that a project does not want, and [rules](#rules), your own
+instructions for agents that win over the project's `AGENTS.md`.
 
 plankit needs no specific terminal, editor, or agent. Support for one
 tool is optional, and [Integration](https://github.com/pybass/plankit/blob/main/docs/integration.md) describes it.
@@ -37,12 +38,14 @@ mistakes.
 9. See what an agent changed in a task: a diff and the task's history.
 10. Keep it private: the tasks are outside the project, so they cannot
     reach its repository.
-11. Read the tasks, procedures, and rejected ideas of every project in
-    the terminal, without an editor.
+11. Read the tasks, procedures, rejected ideas, and rules of every
+    project in the terminal, without an editor.
 12. Keep a private instruction for a job that you run many times, and
     tell an agent to run it.
 13. Keep a private list of what a project does not want, so that agents
     do not propose it again.
+14. Give agents your own rules for a project, and override its
+    `AGENTS.md` without a change in the repository.
 
 plankit is optional. Use a task when it helps, and work without one when
 it does not.
@@ -52,8 +55,9 @@ it does not.
 - Every task is a plain Markdown file.
 - The files live in one store outside the projects. Each project has a
   folder there, `~/.plankit/projects/<project>/`, with its tasks in
-  `tasks/`, its [procedures](#procedures) in `procedures/`, and its
-  [rejected ideas](#rejected-ideas) in `rejected.md`. The project itself
+  `tasks/`, its [procedures](#procedures) in `procedures/`, its
+  [rejected ideas](#rejected-ideas) in `rejected.md`, and its
+  [rules](#rules) in `rules.md`. The project itself
   holds no tasks, and the tasks survive when it is deleted.
 - To keep the store in another place, set `PLANKIT_DIR` to an absolute
   path. Every `plankit` command then uses that folder in place of
@@ -197,6 +201,31 @@ An agent reads the list before it adds a task, files a finding, plans a
 task, designs a change, or runs a procedure. When it thinks an entry is
 wrong, it tells you, and you change the entry, remove it, or keep it.
 
+## Rules
+
+The rules are your own `AGENTS.md` for a project, kept outside its
+repository: any instructions for agents. They win over the project's
+`AGENTS.md`, so you fit it to your environment without a change that
+others see. They hold in all work on the project, with a task or without
+one. A rule always holds, while a procedure is run on your request.
+
+All rules of a project are in one file, `rules.md`:
+
+```markdown
+- **3.** Write commit messages in Russian.
+```
+
+An agent writes a rule when you say so: "add a rule: no emoji in the
+docs". You name it as "rule 3", and the number never changes. A new rule
+holds at once, and it waits for your "commit" like any other change. You
+may also edit the file by hand.
+
+`plankit rules` prints the rules. The skill's description tells an agent
+to run it at the start of its work, and the skill tells it to run it
+again before it plans, carries out, or reviews a task, or runs a
+procedure. Codex needs one line in its settings for this:
+[Integration](https://github.com/pybass/plankit/blob/main/docs/integration.md#give-codex-your-rules) gives it.
+
 ## Install
 
 plankit runs on macOS and Linux, and it needs Git. The skill tells the
@@ -256,13 +285,13 @@ terminal:
 plankit
 ```
 
-The left side lists three groups of the current project: `Procedures`
-by number, `Rejected ideas`, and `Tasks` by status, the latest change
-first. `Rejected ideas` is one line with the number of entries, and it
-shows the whole file. `Procedures`, `paused`, and `closed` are folded
-until you open them. In `closed`, `✓` marks a done task and `✗` a
-dropped one. A `●` marks a record with uncommitted changes. The right
-side shows the selected record.
+The left side lists the current project's `Rules`, `Procedures` by
+number, `Rejected ideas`, and `Tasks` by status, the latest change
+first. `Rules` and `Rejected ideas` are one line each, with the number
+of entries, and show the whole file. `Procedures`, `paused`, and
+`closed` are folded until you open them. In `closed`, `✓` marks a done
+task and `✗` a dropped one. A `●` marks a record with uncommitted
+changes. The right side shows the selected record.
 
 | Key     | What it does                                                  |
 | ------- | ------------------------------------------------------------- |
@@ -287,9 +316,9 @@ with its own window must wait until you close the file, such as
 The diff shows what changed in a record since its last commit, so you
 see what an agent wrote before you say "commit".
 
-While the file of rejected ideas is missing, their line does not offer
-`e`: an agent creates the file with the heading and the warning to
-agents that it must start with.
+While the file of the rejected ideas or of the rules is missing, its line
+does not offer `e`: an agent creates the file in the form that it must
+have.
 
 `m` offers only the moves that are your word and need no edit of the
 task after them: accept or delete a finding, pause, approve, take up a

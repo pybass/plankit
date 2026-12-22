@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Rules: the user's own instructions for agents in a project, which win over its `AGENTS.md`. `plankit rules` prints them.
+- Install the skill again: `plankit skill install <folder> --force`. Its description now tells an agent to run `plankit rules`.
+- Codex needs one line in its settings to follow the rules: see the integration guide.
+
 ## 0.1.1 - 2026-12-21
 
 - The TUI shows procedures and rejected ideas.

@@ -7,6 +7,10 @@ commits, and the statuses.
 You start fresh agents, the reviewers, wait for their findings, and judge
 them. You do not review the task or the work yourself.
 
+Below, "the project's rules" are its agent rules, such as `AGENTS.md`,
+together with the user's rules that `plankit rules` prints. The user's
+rules win: work that follows one of them against `AGENTS.md` is right.
+
 The task's status decides what is reviewed:
 
 - `planning/`: the text of the task.
@@ -79,11 +83,15 @@ Change no file, ask no questions, and start no other agent.
 Read these in full, in this order:
 1. The project's agent rules, such as AGENTS.md, and every file they
    tell you to read.
-2. The plankit skill: run `plankit skill show` and read all that it
+2. The user's rules: run `plankit rules` in the project folder. It may
+   print nothing. The user's rules win over the project's agent rules:
+   where the two differ, work that follows the user's rule is no finding.
+   Below, "the project's rules" are both together.
+3. The plankit skill: run `plankit skill show` and read all that it
    prints. It speaks to the agent that writes the tasks. You only
    review: use its rules for a task.
-3. The task: <task file>.
-4. Each task that the `refs` field of the task's header names. The tasks
+4. The task: <task file>.
+5. Each task that the `refs` field of the task's header names. The tasks
    are in <task folder>: task 18 is `0018-*.md` in one of its folders.
 
 <the part for this review>

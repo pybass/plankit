@@ -1,4 +1,4 @@
-"""TUI client: a terminal screen that shows the tasks, procedures, and rejected ideas of a project, and changes them."""
+"""TUI client: a terminal screen that shows the tasks, procedures, rejected ideas, and rules of a project, and changes them."""
 
 import os
 import shlex
@@ -26,21 +26,24 @@ from textual.worker import Worker, WorkerState
 
 from plankit.core.core import Core
 from plankit.core.errors import PlankitError
-from plankit.core.models import CommitReport, Procedure, RecordContent, RejectedIdeas, Result, Status, Task
+from plankit.core.models import CommitReport, Entries, EntryList, Procedure, RecordContent, Result, Status, Task
 
 type Notice = tuple[str, SeverityLevel]  # a message for the screen, with its severity
-type Record = Task | Procedure | RejectedIdeas  # a line of the list that shows a file on the right
+type Record = Task | Procedure | EntryList  # a line of the list that shows a file on the right
 # A record as the TUI knows it: its kind and its number. A task and a procedure may have the same number.
 type RecordKey = tuple[str, int]
 
+# The names on the screen of the records that are one file with numbered entries.
+ENTRIES_NAMES: dict[Entries, str] = {"rejected": "Rejected ideas", "rules": "Rules"}
+
 
 def record_key(record: Record) -> RecordKey:
-    """Return the kind and the number of a record; the rejected ideas are one file, with the number 0."""
+    """Return the kind and the number of a record; the rejected ideas are one file, with the number 0, and so are the rules."""
     if isinstance(record, Task):
         return "task", record.number
     if isinstance(record, Procedure):
         return "procedure", record.number
-    return "rejected", 0
+    return record.entries, 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -224,14 +227,14 @@ class RecordTree(Tree[Record | str]):
     def render_label(self, node: TreeNode[Record | str], base_style: Style, style: Style) -> Text:
         """Colour the mark of a record with uncommitted changes; the colours of the cursor's line win over it."""
         label = super().render_label(node, base_style, style)
-        if isinstance(node.data, Task | Procedure | RejectedIdeas) and node.data.changed:
+        if isinstance(node.data, Task | Procedure | EntryList) and node.data.changed:
             # The mark is the first character: the line of a record has no fold icon before its label.
             label.stylize_before(self.get_component_rich_style("task-tree--mark", partial=True), 0, 1)
         return label
 
 
 class PlankitApp(App[None]):
-    """A project's procedures, rejected ideas, and tasks by status on the left; the selected one's text or diff on the right.
+    """A project's rules, procedures, rejected ideas, and tasks on the left; the selected one's text or diff on the right.
 
     It opens with the project of the working folder, or with the list of projects when that folder is no project of
     the store. With *task*, the cursor starts on the task of that project with this number. Every reading goes to the
@@ -321,7 +324,7 @@ class PlankitApp(App[None]):
         self._diff_view = False  # the user turned the diff view on; it holds from record to record
         self._has_diff = False  # the record in the right pane has something to compare
         self._has_changes = False  # the record in the right pane has uncommitted changes
-        self._editable = False  # the record in the right pane has a file; the rejected ideas may have none
+        self._editable = False  # the record in the right pane has a file; the rejected ideas and the rules may have none
         self._status: str | None = None  # the status of the task in the right pane, as its folder was when it was read
         self._jobs: dict[Worker[Notice], StoreJob] = {}  # the changes of the store that run now, by their workers
         self._store_lock = Lock()  # held by the job that works in the store; the others of `_jobs` wait for it
@@ -387,8 +390,8 @@ class PlankitApp(App[None]):
         if self._project_name is not None:
             self._load(self._project_name)
 
-    def _load(self, project_name: str, cursor_number: int | None = None) -> None:  # noqa: PLR0915  # one list of three kinds of records; the line of each is counted for the cursor
-        """List the procedures, the rejected ideas, and the tasks of the project from disk, and make it the project on the screen.
+    def _load(self, project_name: str, cursor_number: int | None = None) -> None:  # noqa: PLR0915  # one list of all kinds of records; the line of each is counted for the cursor
+        """List all records of the project from disk, and make it the project on the screen.
 
         For the project that is on the screen already, the cursor stays on the record or the group it was on. With
         *cursor_number*, the cursor goes to the task with that number, and its status is opened when it is folded; a
@@ -397,7 +400,8 @@ class PlankitApp(App[None]):
         """
         try:
             procedures = self._core.list_procedures(project_name)
-            rejected = self._core.rejected_ideas(project_name)
+            rejected = self._core.entry_list(project_name, "rejected")
+            rules = self._core.entry_list(project_name, "rules")
             tasks = self._core.list_tasks(project_name)
         except PlankitError as e:
             self.notify(str(e), severity="error", markup=False)
@@ -456,6 +460,14 @@ class PlankitApp(App[None]):
                     cursor_line = line
                 line += 1
 
+        def add_entry_list(entry_list: EntryList) -> None:
+            """Add the one line that stands for all rejected ideas or for all rules."""
+            # The mark stands where a group has its fold icon.
+            mark = "● " if entry_list.changed else "  "
+            label = Text.assemble(mark, ENTRIES_NAMES[entry_list.entries], (f" {entry_list.count}", "dim"))
+            add_record(tree.root, label, entry_list, shown=True)
+
+        add_entry_list(rules)
         label = Text.assemble("Procedures", (f" {len(procedures)}", "dim"))
         node = add_group(tree.root, "Procedures", label, has_children=bool(procedures))
         number_width = max((len(str(procedure.number)) for procedure in procedures), default=1)
@@ -467,9 +479,7 @@ class PlankitApp(App[None]):
                 procedure.title,
             )
             add_record(node, label, procedure, shown="Procedures" not in self._folded)
-        # The mark stands where a group has its fold icon.
-        label = Text.assemble("● " if rejected.changed else "  ", "Rejected ideas", (f" {rejected.count}", "dim"))
-        add_record(tree.root, label, rejected, shown=True)
+        add_entry_list(rejected)
         tasks_node = add_group(tree.root, "Tasks", Text.assemble("Tasks", (f" {len(tasks)}", "dim")), has_children=bool(tasks))
         tasks_open = "Tasks" not in self._folded
         number_width = max((len(str(task.number)) for task in tasks), default=1)
@@ -552,9 +562,9 @@ class PlankitApp(App[None]):
             if isinstance(record, Task)
             else f"Procedure {record.number}"
             if isinstance(record, Procedure)
-            else "Rejected ideas"
+            else ENTRIES_NAMES[record.entries]
         )
-        has, is_ = ("have", "are") if isinstance(record, RejectedIdeas) else ("has", "is")
+        has, is_ = ("have", "are") if isinstance(record, EntryList) else ("has", "is")
 
         def commit(project_name: str) -> Notice:
             if isinstance(record, Task):
@@ -562,7 +572,7 @@ class PlankitApp(App[None]):
             elif isinstance(record, Procedure):
                 report = self._core.commit_procedures(project_name, [record.number], "saved")
             else:
-                report = self._core.commit_rejected(project_name, "saved")
+                report = self._core.commit_entries(project_name, record.entries, "saved")
             if report is None:  # the record was committed, or its change undone, after the TUI last showed it
                 return f"{name} {has} no changes to commit", "information"
             return self._commit_notice(f"{name} committed", report)
@@ -576,8 +586,7 @@ class PlankitApp(App[None]):
         TUI gives the terminal to the editor until the command ends. With an editor that returns at once, such as `code`
         without `--wait`, the TUI shows the record as it was before the edit. While a change of the record runs, the key
         does nothing: a move would take the file away from the editor, and a save would then make a second file. A
-        missing file of rejected ideas is not opened: an agent creates it with the heading and the warning to agents
-        that it must start with.
+        missing file of rejected ideas or of rules is not opened: an agent creates it in the form that it must have.
         """
         record = self._cursor_record()
         if self._project_name is None or record is None or not self._editable:
@@ -598,11 +607,11 @@ class PlankitApp(App[None]):
             elif isinstance(record, Procedure):
                 file = self._core.procedure_file(self._project_name, record.number)
             else:
-                file = self._core.rejected_file(self._project_name)
+                file = self._core.entries_file(self._project_name, record.entries)
         except PlankitError as e:
             self.notify(str(e), severity="error", markup=False)
             return
-        if not file.exists():  # another session deleted the rejected ideas after the TUI showed them
+        if not file.exists():  # another session deleted the rejected ideas or the rules after the TUI showed them
             self.notify(f"{file} is missing now. Press r to see it.", severity="error", markup=False)
             return
         try:
@@ -738,7 +747,7 @@ class PlankitApp(App[None]):
             # The first screen holds the list; a dialog may be open on top of it.
             node = self.screen_stack[0].query_one(Tree).cursor_node
             data = node.data if node is not None else None
-            on_record = isinstance(data, Task | Procedure | RejectedIdeas) and record_key(data) == job.key
+            on_record = isinstance(data, Task | Procedure | EntryList) and record_key(data) == job.key
             self._load(job.project_name, job.key[1] if job.follow and on_record else None)
 
     def action_toggle_diff(self) -> None:
@@ -762,13 +771,13 @@ class PlankitApp(App[None]):
         if target is not None:
             pane.scroll_to(y=target, animate=False)
 
-    def _show(self, record: Record | None) -> None:  # noqa: PLR0915  # one pane shows three kinds of records, as text or as diff
+    def _show(self, record: Record | None) -> None:  # noqa: PLR0915  # one pane shows all kinds of records, as text or as diff
         """Read the record from disk and show it in the right pane; None empties the pane.
 
         The pane shows the record's header, which only a task has, and its Markdown. In the diff view, a record that
         has a diff is shown as the source of its whole file: a removed line with `-`, an added line with `+`, each in
         its colour. A task is found by its number, so a task that another session moved to another status is still
-        shown. A missing file of rejected ideas shows a line that says so.
+        shown. A missing file of rejected ideas or of rules shows a line that says so.
         """
         title, header, body, diff = None, "", "", None
         self._has_changes = False
@@ -782,14 +791,16 @@ class PlankitApp(App[None]):
                 elif isinstance(record, Procedure):
                     content = self._core.read_procedure(self._project_name, record.number)
                 else:
-                    content = self._core.read_rejected(self._project_name)
+                    content = self._core.read_entries(self._project_name, record.entries)
             except PlankitError as e:
                 self.notify(str(e), severity="error", markup=False)
             if content is not None:
-                place = "" if isinstance(record, RejectedIdeas) else f"{content.file.parent.name}/"
+                place = "" if isinstance(record, EntryList) else f"{content.file.parent.name}/"
                 title = Content(f"{place}{content.file.name}")
                 header = " · ".join(content.header.splitlines())
-                body = "*No rejected ideas yet.*" if content.missing else content.body
+                body = content.body
+                if content.missing and isinstance(record, EntryList):
+                    body = f"*No {ENTRIES_NAMES[record.entries].lower()} yet.*"
                 diff = content.diff
                 self._has_changes = content.changed
                 self._editable = not content.missing

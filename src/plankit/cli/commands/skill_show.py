@@ -12,7 +12,7 @@ def run(part: SkillPart | None = None, *, core: params.InjectedCore) -> None:
     ----------
     part
         A part of the skill that is kept apart from its main text: `review` prints the rules of a review,
-        `procedure` the rules of a procedure, and `rejected` the rules of a rejected idea.
+        `procedure` the rules of a procedure, `rejected` the rules of a rejected idea, and `rules` how to write the user's rules.
     core
         Injected by the launcher.
 
