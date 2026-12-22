@@ -1,11 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-12-22
 
-- Rules: the user's own instructions for agents in a project, which win over its `AGENTS.md`. `plankit rules` prints them.
-- Install the skill again: `plankit skill install <folder> --force`. Its description now tells an agent to run `plankit rules`.
-- Codex needs one line in its settings to follow the rules: see the integration guide.
-- The TUI has a clearer list: icons, colours, and cut titles, and `*` in place of `●` for uncommitted changes.
+- Rules: your own instructions for agents in a project, which win over its `AGENTS.md`.
+- To use rules, install the skill again: `plankit skill install <folder> --force`. Codex also needs one line in its settings: see the integration guide.
+- An agent renames a task's file when its topic changes, with `plankit rename`.
+- The TUI list has icons and colours, and `*` in place of `●` marks uncommitted changes.
 
 ## 0.1.1 - 2026-12-21
 
