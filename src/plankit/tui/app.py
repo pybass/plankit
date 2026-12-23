@@ -382,6 +382,10 @@ class PlankitApp(App[None]):
         padding: 0 2;
         color: $text-muted;
     }
+    /* Textual draws this heading as wide as its text, so a long one would lose its end instead of wrapping. */
+    MarkdownH3 {
+        max-width: 100%;
+    }
     #diff {
         height: auto;
     }
@@ -428,7 +432,7 @@ class PlankitApp(App[None]):
         yield Footer()
 
     def on_mount(self) -> None:
-        """Set the theme from the settings, then show the project of the working folder, with the cursor on the start task.
+        """Apply the settings, then show the project of the working folder, with the cursor on the start task.
 
         When that folder has no tasks in the store, ask for a project; the start task is then dropped, since its number
         belongs to the project of the working folder. A theme name in the settings that no theme has becomes a
@@ -444,6 +448,12 @@ class PlankitApp(App[None]):
                     severity="error",
                     markup=False,
                 )
+        text_width = self._core.config.tui.text_width
+        if isinstance(text_width, int):
+            # A CSS width counts the padding, 2 columns on each side. The diff has none, but its column of marks takes 2.
+            self.query_one("#header").styles.max_width = text_width + 4
+            self.query_one(Markdown).styles.max_width = text_width + 4
+            self.query_one("#diff").styles.max_width = text_width + 2
         tree = self.query_one(Tree)
         tree.show_root = False
         tree.show_guides = False
@@ -893,7 +903,7 @@ class PlankitApp(App[None]):
         if shows_diff and diff is not None:
             blocks = []
             previous_kind = "same"
-            # One widget for each run of lines of one kind: its background then fills the width of the pane, and the
+            # One widget for each run of lines of one kind: its background then fills the width of the diff, and the
             # layout knows the row where a change starts.
             for kind, lines in groupby(diff, key=lambda line: line.kind):
                 # A grid keeps the mark in its own column, so the rest of a long line wraps under the text, not under the mark.

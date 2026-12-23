@@ -346,6 +346,7 @@ default_agents = ["claude", "codex"]
 
 [tui]
 theme = "nord"
+text_width = 80
 
 [tags]
 cli = "The task changes a command."
@@ -360,6 +361,10 @@ may spend your money or usage limit.
 `theme` names the theme that the TUI starts with, one of Textual's, such
 as `nord`, `solarized-light`, or `ansi-dark`, which uses the colours of
 your terminal.
+
+`text_width` limits the width of the text and the diff of a record in the
+TUI, in columns, because long lines are hard to read. The default is 100.
+`"full"` removes the limit.
 
 `[tags]` adds your tags to plankit's own `bug`. The description tells an
 agent when the tag fits, so write it for the agent. A tag name is

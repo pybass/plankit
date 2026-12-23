@@ -36,6 +36,7 @@ class TuiConfig:
     """The `[tui]` table of the config file: the settings of the TUI."""
 
     theme: str | None = None  # the theme the TUI starts with; None = Textual's own choice. Only the TUI can check the name.
+    text_width: int | Literal["full"] = 100  # the most columns that the text of a record takes; "full" = no limit
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,7 +51,7 @@ class Config:
     def from_file(cls, config_file: Path) -> Config:
         """Read and check the config file; a missing file gives the defaults.
 
-        Raises PlankitError that names the file and the mistake: broken TOML, an unknown key, a value of a wrong type,
+        Raises PlankitError that names the file and the mistake: broken TOML, an unknown key, a wrong value,
         or a tag whose name or description has a wrong form.
         An unknown key is a mistake so that a misspelled setting is not silently ignored.
         """
@@ -74,11 +75,15 @@ class Config:
         tui = data.get("tui", {})
         if not isinstance(tui, dict):
             raise PlankitError(f"{config_file}: `tui` must be a table.")
-        if unknown := sorted(tui.keys() - {"theme"}):
+        if unknown := sorted(tui.keys() - {"theme", "text_width"}):
             raise PlankitError(f"{config_file}: unknown key `tui.{unknown[0]}`.")
         theme = tui.get("theme")
         if theme is not None and not isinstance(theme, str):
             raise PlankitError(f'{config_file}: `tui.theme` must be the name of a theme, such as "nord".')
+        text_width = tui.get("text_width", TuiConfig().text_width)
+        # Not `isinstance`: `true` is an `int` for it.
+        if text_width != "full" and (type(text_width) is not int or text_width < 1):
+            raise PlankitError(f'{config_file}: `tui.text_width` must be a whole number above 0, such as 80, or "full".')
         tags = data.get("tags", {})
         if not isinstance(tags, dict):
             raise PlankitError(f"{config_file}: `tags` must be a table.")
@@ -98,7 +103,11 @@ class Config:
             # `plankit config` prints a description back as TOML, which refuses control characters such as DEL.
             if not description.strip() or any(unicodedata.category(char) in {"Cc", "Zl", "Zp"} for char in description):
                 raise PlankitError(f"{config_file}: the description of the tag `{name}` must be one line of text.")
-        return cls(review=ReviewConfig(default_agents=tuple(default_agents)), tui=TuiConfig(theme=theme), tags=tags)
+        return cls(
+            review=ReviewConfig(default_agents=tuple(default_agents)),
+            tui=TuiConfig(theme=theme, text_width=text_width),
+            tags=tags,
+        )
 
 
 @dataclass(frozen=True, slots=True)
