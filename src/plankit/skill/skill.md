@@ -151,11 +151,15 @@ The sections appear only when needed, in this order.
 
 - **Decisions**: what the work will do, as the user agreed it. Say what
   the user will see, not how the code does it. What the work will not do
-  at all is a decision too. Keep the reason that was stated for a
-  decision with it: a reviewer needs it to judge the decision. The reason
-  of your proposal counts when the user accepts the proposal, unless they
-  reject the reason or give another one: then keep theirs, if any. When
-  none was stated, write none, and never invent one.
+  at all is a decision too, if an agent might do it. Keep the reason that
+  was stated for a decision with it: a reviewer needs it to judge the
+  decision. The reason of your proposal counts when the user accepts the
+  proposal, unless they reject the reason or give another one: then keep
+  theirs, if any. When none was stated, write none, and never invent one.
+  Leave an answer out of the task when no agent would do otherwise
+  without it, such as "no mockup" when nobody asked for one. Any other
+  answer that settles something is a decision, also when the user only
+  accepted your proposal.
   Start each decision with a label in bold, `**D1.**`, `**D2.**`, and so
   on: the user names a decision by it, as in "drop D3". A label never
   changes, and a new decision takes the highest label of the list plus
@@ -433,6 +437,8 @@ that comes up, judge whether it is worth settling now.
 - Think through the user's ideas with them. When you see a flaw
   or a better way, explain why. Record only what the user has
   clearly decided. When in doubt, keep discussing it.
+- While it is unclear whether the task is worth doing, ask one short
+  question with one short proposal, and show no design.
 - Judge each question that comes up, as "First version first" says. Ask
   in chat, one at a time, a question that other questions depend on.
   Write the rest of what must be answered now into Open questions, and
@@ -468,18 +474,22 @@ yes, Q4 disk, explain Q3".
   version 2.
 ```
 
-- Give every question a label: `Q1`, `Q2`, and so on. A label does not
-  change while its question is open. A new question takes the highest
-  open label plus one.
+- While a task is planned, each proposal that the user must decide is a
+  question, from your first reply on, even when you are sure of the
+  answer.
+- Give every question a label: `Q1`, `Q2`, and so on. It never changes.
+  A new question takes the highest label so far, in the chat or the task,
+  plus one: "Q2" must never name two questions.
 - End every question with `Proposed:`, your answer, and its reason. When
   there is a real choice, list the options first.
 - If the user says they do not understand a question, ask it again
   through one example from their project: what happens in it with
   each option.
-- Move each part the user decides to Decisions, with its reason, and each
-  part they put off to Later, and remove it from the question. Keep the
-  rest open, including parts the user only asks you to explain or says
-  they are unsure about.
+- Move each part the user decides to Decisions, with its reason, unless
+  "Task file" leaves it out. Move each part they put off to Later. In
+  each case, remove the part from the question. Keep the rest open,
+  including parts the user only asks you to explain or says they are
+  unsure about.
 - After you add or change questions, list the open ones in your reply,
   with their labels, in the language of the chat.
 
