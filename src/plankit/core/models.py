@@ -21,7 +21,7 @@ type Records = Literal["tasks", "procedures"]
 # `.md`. `rejected` holds what the project does not want, with reasons. `rules` holds the user's instructions for agents.
 type Entries = Literal["rejected", "rules"]
 # A part of the skill kept apart from its main text: an agent reads it only when it needs it.
-type SkillPart = Literal["review", "procedure", "rejected", "rules"]
+type SkillPart = Literal["review", "stop", "procedure", "rejected", "rules"]
 
 
 @dataclass(frozen=True, slots=True)

@@ -10,10 +10,9 @@ fixed kind of refactoring, a check that is repeated after each release.
 A task does not fit such a job: it is written for one run and ends in
 `closed/`.
 
-A procedure is not a task, and the rules about a task do not hold for
-it: it has no status, no steps, and no outcome. A task is carried out,
-and a procedure is run. The numbers are apart too: procedure 3 and task
-3 are two records.
+The rules about a task do not hold for a procedure: it has no status, no
+steps, and no outcome. The numbers are apart too: procedure 3 and task 3
+are two records.
 
 The procedures are private. Never copy their text or numbers into
 commits, pull requests, code comments, or tracked files. An instruction
@@ -23,8 +22,8 @@ procedure.
 ## The procedure folder
 
 Run `plankit procedure path` from the project. It prints the folder with
-this project's procedures. Below, `<procedures>` stands for that folder.
-Never build the path yourself.
+this project's procedures, `<procedures>` below. Never build the path
+yourself.
 
 - Procedure 1: `plankit procedure path 1`. The command stops when the
   number has no file.

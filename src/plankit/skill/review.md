@@ -4,8 +4,8 @@ A part of the plankit skill. The skill itself, which `plankit skill show`
 prints, holds the rules that this part relies on: the task folder, the
 commits, and the statuses.
 
-You start fresh agents, the reviewers, wait for their findings, and judge
-them. You do not review the task or the work yourself.
+You start fresh agents, the reviewers, and judge their findings. You do
+not review the task or the work yourself.
 
 Below, "the project's rules" are its agent rules, such as `AGENTS.md`,
 together with the user's rules that `plankit rules` prints. The user's
@@ -33,10 +33,8 @@ Before it:
 
 The reviewers:
 
-- When the request says who reviews, exactly those agents review, and no
-  others: "with Codex" is Codex alone, and "with Claude and Codex" is
-  both. You are not a reviewer, so naming another agent does not add one
-  of your own kind.
+- When the request says who reviews, exactly those agents review: "with
+  Codex" is Codex alone, and "with Claude and Codex" is both.
 - Otherwise run `plankit config`. The agents of `review.default_agents`
   review, except each one that the request leaves out, as in "without
   Codex". If the command fails, show the user its error and stop.
@@ -51,7 +49,7 @@ The reviewers:
 - When a reviewer fails or gives no answer, go on with the others. When
   none answers, say so and stop.
 
-Whatever way you start a reviewer, it must meet these requirements:
+However you start a reviewer, it must meet these requirements:
 
 - It is a new session that gets nothing from the chat.
 - It cannot write files. When the agent has no such mode, the prompt
@@ -87,9 +85,10 @@ Read these in full, in this order:
    print nothing. The user's rules win over the project's agent rules:
    where the two differ, work that follows the user's rule is no finding.
    Below, "the project's rules" are both together.
-3. The plankit skill: run `plankit skill show` and read all that it
-   prints. It speaks to the agent that writes the tasks. You only
-   review: use its rules for a task.
+3. The plankit skill: run `plankit skill show` and
+   `plankit skill show stop`, and read all that both print. The skill
+   speaks to the agent that writes the tasks. You only review: use its
+   rules for a task.
 4. The task: <task file>.
 5. Each task that the `refs` field of the task's header names. The tasks
    are in <task folder>: task 18 is `0018-*.md` in one of its folders.
@@ -148,36 +147,36 @@ shorter wording of the title, the first paragraph, or a decision in a
 review of the text. One round: never send a reviewer a question or a
 second prompt.
 
-A finding about the reason of a decision has its own rule, in both
-reviews, and the other rules for findings do not apply to it. Check it
-yourself, in the code or by its argument. When the error is real,
-ask whether a true reason still supports the decision. When one does,
-write it into the task yourself, in place of the wrong one, and do not
-ask the user. When none does, make it a proposal: without a reason, the
-decision or the whole task may be pointless. Then change neither the
-decision nor its reason before the user answers.
+A finding about the reason of a decision follows only this rule, in both
+reviews. Check it yourself, in the code or by its argument. When the error
+is real, look for a true reason that still supports the decision. When
+there is one, write it into the task in place of the wrong one, and do not
+ask the user. When there is none, make it a proposal, and change neither
+the decision nor its reason before the user answers: the decision or the
+whole task may be pointless.
 
 After a review of the text:
 
 - Reject a finding that a step already covers.
 - Settle Notes for agents yourself: add, fix, or cut a note. A note
   never holds a decision.
-- In the rest of the task, edit yourself only where the meaning stays the
+- In the rest of the task, edit yourself where the meaning stays the
   same: a typo, a wrong name, simpler words, a cut of text that repeats.
+  For a change of meaning, follow the next two rules.
 - Drop a change of meaning there that changes nothing that will be
   built.
-- When it changes what will be built and one answer is clearly right,
-  write it into the task yourself: the user reads the task before the
-  approval. It is a proposal to the user only when there is a real
-  choice, where each answer has a cost, or when the answer goes against
-  a decision of the task.
-- Write a shorter wording of the title, the first paragraph, or a
-  decision into the task yourself, without a question to the user, when
-  you are sure that it loses nothing: no knowledge, idea, or meaning,
-  and no reason, condition, or exception. When you are not sure, keep
-  the task's wording. Of two wordings for one text, take the shorter one
-  that loses nothing. A decision whose reason is a proposal stays as
-  it is until the user answers.
+- When a change of meaning changes what will be built and one answer is
+  clearly right, write it into the task yourself: the user reads the task
+  before the approval. It is a proposal to the user only when there is a
+  real choice, where each answer has a cost, or when the answer goes
+  against a decision of the task.
+- Write a shorter wording of the title, the first paragraph, or a decision
+  into the task yourself, without a question to the user, when you are
+  sure that it loses nothing: no knowledge, idea, or meaning, and no
+  reason, condition, or exception. When you are not sure, keep the task's
+  wording. Of two wordings for one text, take the shorter one that loses
+  nothing. A decision whose reason is a proposal stays as it is until the
+  user answers.
 
 After a review of the work:
 
@@ -187,10 +186,10 @@ After a review of the work:
 - Change only the work of this task. When you are not sure whose code a
   finding is about, leave the code and tell the user.
 - When the work made a choice that the user could notice or dispute, and
-  neither the task nor Outcome says it, remove nothing. A choice that
-  only Notes for agents name is not said. Add the choice to
-  "Decided without you". A choice that the project's rules let only the
-  user make, such as a new dependency, is a proposal.
+  neither the task nor Outcome says it, remove nothing, and add the
+  choice to "Decided without you". A choice that only Notes for agents
+  name is not said. A choice that the project's rules let only the user
+  make, such as a new dependency, is a proposal.
 - A finding that needs a choice that the task did not make is yours when
   one answer is clearly right: make the choice, and add it to "Decided
   without you".

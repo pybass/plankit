@@ -5,10 +5,11 @@ prints, holds the rules that this part relies on: the store, the
 findings, and the commits.
 
 A rejected idea is anything that the project does not want, with the
-reason: a feature, a change, a fix, a way of working. It keeps an agent
-from proposing it, or filing it as a finding, again. As a rule it is rejected for good: the entry
-holds until the user changes or removes it. A state of the project that
-is only for now, such as "no tests yet", is not a rejected idea.
+reason: a feature, a change, a fix, a way of working. The entry keeps
+agents from proposing it, or filing it as a finding, again. As a rule it
+is rejected for good: the entry holds until the user changes or removes
+it. A state of the project that is only for now, such as "no tests yet",
+is not a rejected idea.
 
 The rejected ideas are private. Never copy their text or numbers into
 commits, pull requests, code comments, or tracked files.
