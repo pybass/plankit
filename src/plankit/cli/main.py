@@ -15,13 +15,11 @@ from plankit.cli.commands import (
     move,
     new,
     path,
-    procedure_commit,
     procedure_new,
     procedure_path,
-    rejected_commit,
     rejected_path,
+    rejected_show,
     rename,
-    rules_commit,
     rules_path,
     rules_show,
     skill_install,
@@ -32,7 +30,10 @@ from plankit.core.core import Core
 from plankit.core.errors import PlankitError
 lazy from plankit.tui.app import PlankitApp  # Textual loads only when the TUI opens, so the commands stay fast
 
-app = App(name="plankit", help=f"{plankit.__doc__}\n\nWithout a command, `plankit` opens a TUI to read the tasks.")
+# parse_mode="strict": the launcher's own `--task` stays out of the help of the commands, and no command takes it.
+app = App(
+    name="plankit", help=f"{plankit.__doc__}\n\nWithout a command, `plankit` opens a TUI to read the tasks.", parse_mode="strict"
+)
 app["--help"].show = False  # both flags keep working; they are just noise in the command list
 app["--version"].show = False
 # Explicit sort_key on every command fixes the help order (cyclopts sorts alphabetically without it).
@@ -47,20 +48,18 @@ app.command(delete.run, name="delete", sort_key=7)
 procedure_app = App(
     name="procedure",
     sort_key=8,
-    help="Find, create, and commit this project's procedures: private instructions for jobs that are run many times.",
+    help="Find and create this project's procedures: private instructions for jobs that are run many times.",
 )
 procedure_app.command(procedure_path.run, name="path", sort_key=1)
 procedure_app.command(procedure_new.run, name="new", sort_key=2)
-procedure_app.command(procedure_commit.run, name="commit", sort_key=3)
 app.command(procedure_app)
-rejected_app = App(name="rejected", sort_key=9, help="Find and commit this project's rejected ideas: what it does not want.")
+rejected_app = App(name="rejected", sort_key=9)  # its help is the docstring of its default command
+rejected_app.default(rejected_show.run)
 rejected_app.command(rejected_path.run, name="path", sort_key=1)
-rejected_app.command(rejected_commit.run, name="commit", sort_key=2)
 app.command(rejected_app)
 rules_app = App(name="rules", sort_key=10)  # its help is the docstring of its default command
 rules_app.default(rules_show.run)
 rules_app.command(rules_path.run, name="path", sort_key=1)
-rules_app.command(rules_commit.run, name="commit", sort_key=2)
 app.command(rules_app)
 app.command(tags.run, name="tags", sort_key=11)
 app.command(config.run, name="config", sort_key=12)
@@ -84,7 +83,9 @@ def launcher(*tokens: Annotated[str, Parameter(show=False, allow_leading_hyphen=
 
     """
     if task is not None and tokens:
-        raise PlankitError("`--task` opens the TUI, so it goes without a command.")
+        raise PlankitError(
+            "`--task` opens the TUI, so it goes without a command. A command takes the number alone, such as `plankit path 18`."
+        )
     # Without a terminal `plankit` prints the help, also with `--task`: an agent or a script that runs it would hang in the TUI.
     if not tokens and sys.stdin.isatty() and sys.stdout.isatty():
         PlankitApp(Core.from_environment(), task).run()

@@ -30,10 +30,11 @@ the open questions with their labels included. Putting a task aside cuts
 it back to a note. When the user's word fits both, ask which one they
 mean.
 
-- When the user names a reason, write it in the `paused` field first. Then
-  move the task to `paused/`. The move commits the task at once with its
-  uncommitted text, so no unread edit waits in a folded group.
-- Change nothing else in a paused task, except on the user's word.
+- Move the task to `paused/`. When the user names a reason, pass it in one
+  line: `plankit move 18 paused --reason "waits for task 38"`. The move
+  commits the task at once with its uncommitted text, so no unread edit
+  waits in a folded group.
+- Change nothing in a paused task, except on the user's word.
 - When the user takes the task up again, move it to `planning/` or
   `new/`. In `planning/`, check its decisions against the code before you
   go on: the code may have changed during the pause. In `new/`, cut the
@@ -45,9 +46,9 @@ mean.
 ## Dropping a task
 
 When the user decides not to do a task, write the reason in Outcome and
-close the task: `plankit move 18 closed --result dropped`. Keep the rest
-of the body. Show the reason you wrote in your reply: the task is
-committed at once, so the user does not read it in the store first.
+close the task: `plankit move 18 dropped`. Keep the rest of the body. Show
+the reason you wrote in your reply: the task is committed at once, so the
+user does not read it in the store first.
 
 ## Deleting a task
 

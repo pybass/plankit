@@ -15,6 +15,8 @@ type Status = Literal["inbox", "new", "planning", "approved", "doing", "paused",
 # How the work on a closed task ended, as the `result` line of its header says: the user accepted the result, or the user
 # dropped the task.
 type Result = Literal["done", "dropped"]
+# Where `Core.move_task` takes a task: a status, or the result that closes it. `inbox` is no target: no task goes back there.
+type MoveTarget = Literal["new", "planning", "approved", "doing", "paused", "done", "dropped"]
 # The two kinds of records that a project keeps in a folder of their own in the store: the name of that folder.
 type Records = Literal["tasks", "procedures"]
 # The two kinds of numbered entries that a project keeps together in one file in the store: the name of that file without

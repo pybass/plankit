@@ -28,7 +28,7 @@ from textual.worker import Worker, WorkerState
 
 from plankit.core.core import Core
 from plankit.core.errors import PlankitError
-from plankit.core.models import CommitReport, Entries, EntryList, Procedure, RecordContent, Result, Status, Task
+from plankit.core.models import CommitReport, Entries, EntryList, MoveTarget, Procedure, RecordContent, Task
 
 type Notice = tuple[str, SeverityLevel]  # a message for the screen, with its severity
 type Record = Task | Procedure | EntryList  # a line of the list that shows a file on the right
@@ -50,12 +50,11 @@ def record_key(record: Record) -> RecordKey:
 
 @dataclass(frozen=True, slots=True)
 class MenuMove:
-    """One item of the menu of moves: the letter that picks it, its text, and the status it moves the task to."""
+    """One item of the menu of moves: the letter that picks it, its text, and where it moves the task."""
 
     key: str
     label: str
-    status: Status | None  # None = delete the finding or the task
-    result: Result | None = None  # the result that a move to `closed` gives the task
+    target: MoveTarget | None  # None = delete the finding or the task
 
 
 # The moves that the menu offers from each status: only the moves that are the user's word and need no edit of the
@@ -68,7 +67,7 @@ MENU_MOVES: dict[str, tuple[MenuMove, ...]] = {
         MenuMove("p", "to paused", "paused"),
         MenuMove("d", "delete the task", None),
     ),
-    "doing": (MenuMove("d", "to closed, as done", "closed", "done"),),
+    "doing": (MenuMove("d", "to closed, as done", "done"),),
     "paused": (MenuMove("p", "to planning", "planning"), MenuMove("d", "delete the task", None)),
 }
 
@@ -646,11 +645,11 @@ class PlankitApp(App[None]):
 
         def commit(project_name: str) -> Notice:
             if isinstance(record, Task):
-                report = self._core.commit_tasks(project_name, [record.number], "saved")
+                report = self._core.commit(project_name, "saved", tasks=[record.number])
             elif isinstance(record, Procedure):
-                report = self._core.commit_procedures(project_name, [record.number], "saved")
+                report = self._core.commit(project_name, "saved", procedures=[record.number])
             else:
-                report = self._core.commit_entries(project_name, record.entries, "saved")
+                report = self._core.commit(project_name, "saved", entries=[record.entries])
             if report is None:  # the record was committed, or its change undone, after the TUI last showed it
                 return f"{name} {has} no changes to commit", "information"
             return self._commit_notice(f"{name} committed", report)
@@ -716,12 +715,12 @@ class PlankitApp(App[None]):
         if self._job_runs(self._project_name, ("task", number)):
             return
 
-        def move(target: Status, reason: str | None, result: Result | None) -> None:
+        def move(target: MoveTarget, reason: str | None) -> None:
             def change(project_name: str) -> Notice:
                 current = self._core.task_file(project_name, number).parent.name
                 if current != source:
                     raise PlankitError(f"another session moved it to `{current}`. Press r to see it.")
-                report = self._core.move_task(project_name, number, target, reason=reason, result=result)
+                report = self._core.move_task(project_name, number, target, reason=reason)
                 if report.changes_wait:
                     return f"Task {number} moved to {target}, without a commit: its changes wait for C", "information"
                 return self._commit_notice(f"Task {number} moved to {target}", report.commit)
@@ -749,7 +748,7 @@ class PlankitApp(App[None]):
 
         def on_pause_reason(reason: str | None) -> None:
             if reason is not None:
-                move("paused", reason, None)
+                move("paused", reason)
 
         def on_delete_reason(reason: str | None) -> None:
             if reason is not None:
@@ -758,17 +757,17 @@ class PlankitApp(App[None]):
         def on_pick(picked: MenuMove | None) -> None:
             if picked is None:
                 return
-            if picked.status is None:
+            if picked.target is None:
                 if source == "inbox":
                     delete(None)
                 else:
                     dialog = ReasonInput(f"Delete task {number}", "Why? It may stay empty. Enter deletes the task.")
                     self.push_screen(dialog, on_delete_reason)  # type: ignore[unused-awaitable]  # Textual opens the screen without an await; nothing here waits for it
-            elif picked.status == "paused":
+            elif picked.target == "paused":
                 dialog = ReasonInput(f"Pause task {number}", "Why? It may stay empty. Enter pauses the task.")
                 self.push_screen(dialog, on_pause_reason)  # type: ignore[unused-awaitable]  # Textual opens the screen without an await; nothing here waits for it
             else:
-                move(picked.status, None, picked.result)
+                move(picked.target, None)
 
         self.push_screen(MoveMenu(number, MENU_MOVES[source]), on_pick)  # type: ignore[unused-awaitable]  # Textual opens the screen without an await; nothing here waits for it
 

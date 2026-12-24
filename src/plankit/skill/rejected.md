@@ -69,8 +69,8 @@ A new or changed entry stays an uncommitted change in the store until
 the user says "commit". On "commit", when this session changed the file,
 commit it together with the session's tasks and procedures:
 
-`plankit rejected commit -m "add rejected 7"`
+`plankit commit 18 --rejected -m "add rejected 7"`
 
-The command commits the whole file, so it may take an entry that another
-session wrote. After a commit, say that the rejected ideas were
-committed.
+With no task to commit, leave the task numbers out. `--rejected` commits
+the whole file, so it may take an entry that another session wrote. After
+a commit, say that the rejected ideas were committed.

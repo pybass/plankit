@@ -99,7 +99,7 @@ until the user says "commit". So does a note from a run. Name each
 procedure you changed in the reply. On "commit", commit the procedures
 that this session changed, together with its tasks:
 
-`plankit procedure commit 1 -m "add a note"`
+`plankit commit 18 --procedure 1 -m "add a note"`
 
-The command takes the numbers of the procedures and commits only those.
-After a commit, name the committed procedures.
+Give each procedure its own `--procedure`. With no task to commit, leave
+the task numbers out. After a commit, name the committed procedures.

@@ -48,28 +48,28 @@ during the work. `plankit delete` commits on its own, and `plankit move` on
 some moves: see "Status". Commit anything else only in these two cases:
 
 - The user says "commit". Commit the tasks, the procedures, the rejected
-  ideas, and the rules that this session changed. See "Procedures",
-  "Rejected ideas", and "The user's rules".
+  ideas, and the rules that this session changed, in one commit.
 - The user asks for a review of a task in `planning/`. The request is the
   user's word for a commit of that task: commit it before the review
   starts. See "Review of a task".
 
-`plankit commit 18 -m "add steps"`
+`plankit commit 18 --procedure 1 --rejected --rules -m "add steps"`
 
-The command commits only the tasks whose numbers you give, with the edits
-the user made by hand. The message says in a few words what changed. The
-command puts the task numbers in front of it.
+The command commits only the records that you name, with the edits the
+user made by hand: tasks by their numbers, each procedure with its own
+`--procedure`, the rejected ideas with `--rejected`, and the rules with
+`--rules`. Any of them may stand alone. The message says in a few words
+what changed. The command puts the names of the changed records in front of it.
 
-Several sessions may work on different tasks of the project at the same
-time. Pass only the numbers of tasks that this session changed or that
-the user's word names.
+Several sessions may work in the project at the same time. Name only the
+records that this session changed or that the user's word names.
 
 When you change a task other than the one under work, name it in the same
 reply, so the user knows before saying "commit". After a commit, name the
-committed tasks.
+committed records.
 
-To see which tasks have uncommitted changes, run
-`git -C <tasks> status --short -uall .`. Run no Git command that writes
+To see which records have uncommitted changes, run
+`git -C <tasks>/.. status --short -uall .`. Run no Git command that writes
 in the store.
 
 ## Task file
@@ -131,8 +131,8 @@ The header has these five fields, `paused` below, and no others. Only
   decided not to do the task. Judge nothing yourself: a part that was not
   done is named in Outcome.
 - `paused`: why a task in `paused/` waits, such as
-  `paused: waits for task 38`. Write it only when the user names a
-  reason. `plankit move` removes it when the task leaves `paused/`.
+  `paused: waits for task 38`. `plankit move` writes it when the user
+  names a reason, and removes it when the task leaves `paused/`.
 
 Before you plan a task, carry it out, or review it, read the tasks in its
 `refs`. When the task needs something from a listed task that does not
@@ -237,9 +237,9 @@ reply.
 The user holds two gates: only the user approves a task, and only the user
 calls it done, even when every step is ticked.
 
-To change the status, run `plankit move 18 approved`, never `mv`. A move
-to `closed` needs the result: `plankit move 18 closed --result done`, or
-`--result dropped`.
+To change the status, run `plankit move 18 approved`, never `mv`. To
+close a task, give its result in place of a status: `plankit move 18 done`,
+or `plankit move 18 dropped`.
 
 The command says whether it committed the task. It always commits, with
 the task's uncommitted text, on a move to `approved`, `paused`, or
@@ -498,18 +498,17 @@ when its description names a review or the same agent.
   dispute: behavior the task did not describe, a dependency, a limit.
   Leave out names and the order of edits. Show the list in your reply too.
 - When the user calls the task done, close it:
-  `plankit move 18 closed --result done`. Close only the task that the user
-  named. If it covered other tasks, name them in your reply and leave them
-  as they are.
+  `plankit move 18 done`. Close only the task that the user named. If it
+  covered other tasks, name them in your reply and leave them as they are.
 
 ## Rejected ideas
 
 The store also keeps the project's rejected ideas: anything that the
-project does not want, each with the reason. `plankit rejected path`
-prints their file, which is missing while the project has none. A search
-of `<tasks>` does not reach it. Read the whole file before you add a
-task, file a finding, plan a task, design anything, or run a procedure.
-The ideas are private, as the tasks are.
+project does not want, each with the reason. `plankit rejected` prints
+them, or nothing when there are none. A search of `<tasks>` does not reach
+them. Run the command and read all of them before you add a task, file a
+finding, plan a task, design anything, or run a procedure. The ideas are
+private, as the tasks are.
 
 - Do not propose, or file as a finding, what an entry covers.
 - When the user asks for a task that an entry covers, name the entry and

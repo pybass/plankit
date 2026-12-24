@@ -200,6 +200,7 @@ entry as "rejected 7".
 An agent reads the list before it adds a task, files a finding, plans a
 task, designs a change, or runs a procedure. When it thinks an entry is
 wrong, it tells you, and you change the entry, remove it, or keep it.
+`plankit rejected` prints the list.
 
 ## Rules
 

@@ -244,10 +244,8 @@ without your approval.
 
 ### The trap: commands that commit
 
-Every commit, made by `plankit commit`, `plankit move`,
-`plankit delete`, `plankit procedure commit`,
-`plankit rejected commit`, or `plankit rules commit`, writes inside the
-store's `.git` folder. The sandbox
+Every commit, made by `plankit commit`, `plankit move`, or
+`plankit delete`, writes inside the store's `.git` folder. The sandbox
 keeps a `.git` folder read-only, also in a folder that you made
 writable, so these commands fail inside it. Codex has to run them
 outside the sandbox, with your approval. Adding the `.git` folder itself

@@ -4,7 +4,7 @@ from pathlib import Path
 from plankit.cli import params
 
 
-def run(task: int, slug: str, *, core: params.InjectedCore) -> None:
+def run(task: int, /, slug: str, *, core: params.InjectedCore) -> None:
     """Change the topic in the file name of a task of this project, and print its new path.
 
     The number and the status stay. Nothing is committed: the next commit of the task takes the new name.

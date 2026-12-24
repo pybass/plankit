@@ -4,7 +4,7 @@ from pathlib import Path
 from plankit.cli import output, params
 
 
-def run(task: int, *, reason: str | None = None, core: params.InjectedCore) -> None:
+def run(task: int, /, *, reason: str | None = None, core: params.InjectedCore) -> None:
     """Delete a finding or a task of this project, and commit the deletion.
 
     Only a finding in `inbox/`, or a task in `new/`, `planning/`, or `paused/`, can be deleted. Its uncommitted text

@@ -21,25 +21,25 @@ from plankit.core.models import (
     EntryList,
     InitReport,
     MoveReport,
+    MoveTarget,
     Procedure,
     RecordContent,
     Records,
-    Result,
     SkillPart,
     SkillStubReport,
     Status,
     Task,
 )
 
-# The statuses a task may move to from each status. Keyed by `str`: the current status is read from a folder's name.
-# A move to `closed` or out of it depends on the task's result too: see `Core.move_task`.
-ALLOWED_MOVES: dict[str, tuple[Status, ...]] = {
+# Where a task may move from each status. Keyed by `str`: the current status is read from a folder's name.
+# A move out of `closed` depends on the task's result too: see `Core.move_task`.
+ALLOWED_MOVES: dict[str, tuple[MoveTarget, ...]] = {
     "inbox": ("new",),
-    "new": ("planning", "doing", "paused", "closed"),
-    "planning": ("approved", "new", "paused", "closed"),
-    "approved": ("doing", "planning", "closed"),
-    "doing": ("planning", "closed"),
-    "paused": ("planning", "new", "closed"),
+    "new": ("planning", "doing", "paused", "dropped"),
+    "planning": ("approved", "new", "paused", "dropped"),
+    "approved": ("doing", "planning", "dropped"),
+    "doing": ("planning", "done", "dropped"),
+    "paused": ("planning", "new", "dropped"),
     "closed": ("doing", "new"),
 }
 
@@ -354,6 +354,23 @@ class Core:
             return ""
         return f"{RULES_PREFACE}\n\n{text}"
 
+    def rejected_text(self, project_name: str) -> str:
+        """Return the file of the project's rejected ideas as it is; empty while the project has none.
+
+        Raises PlankitError when the file cannot be read, or when the project's folder is missing: after a project was
+        renamed, an agent would otherwise take its ideas for none.
+        """
+        file = self.entries_file(project_name, "rejected")
+        try:
+            text = file.read_text()
+        except FileNotFoundError:
+            return ""
+        except (OSError, UnicodeDecodeError) as e:
+            raise PlankitError(f"{file}: {e}") from e
+        # The heading and the paragraph under it stay in the file when the last entry is removed. Any list item counts,
+        # not only one in the form of an entry: an idea that the user wrote by hand must not stay hidden.
+        return text if re.search(r"^\s*([-*+]|\d+[.)]) ", text, re.MULTILINE) else ""
+
     def init_project(self, project_name: str) -> InitReport:
         """Create the project's folder in the store, and the store itself with its parent folders when it is missing.
 
@@ -369,45 +386,74 @@ class Core:
             project_dir.mkdir(parents=True)
         return InitReport(project_dir=project_dir, store_created=store_created, project_dir_created=project_dir_created)
 
-    def commit_tasks(self, project_name: str, numbers: Sequence[int], message: str) -> CommitReport | None:
-        """Commit the changes in the numbered tasks of the project to the store's history; no other task is touched.
-
-        A task that changed its status is committed at both its old and its new path. The commit message is the
-        project's name, the task numbers, and *message*. When the store has a remote, the store's history is then
-        pushed to it. A failed push is reported, never raised: the commit stays, and the next push carries it too.
-        Returns None when none of the tasks has changed; nothing is pushed then. Raises PlankitError when no number is
-        given, when a task does not exist, or when the project's folder is missing. `task_file` says what the error
-        tells about a deleted task.
-        """
-        tasks_dir = self.tasks_dir(project_name)
-        if not numbers:
-            raise PlankitError("Give the numbers of the tasks to commit.")
-        pathspecs = []
-        for number in numbers:
-            pattern = f"*/{number:04d}-*.md"
-            if not any(tasks_dir.glob(pattern)):
-                raise self._missing_task_error(tasks_dir, number)
-            pathspecs.append(f":(glob){pattern}")
-        return self._commit(project_name, "tasks", numbers, pathspecs, message)
-
-    def _commit(
-        self, project_name: str, records: Records, numbers: Sequence[int], pathspecs: Sequence[str], message: str
+    def commit(
+        self,
+        project_name: str,
+        message: str,
+        *,
+        tasks: Sequence[int] = (),
+        procedures: Sequence[int] = (),
+        entries: Sequence[Entries] = (),
     ) -> CommitReport | None:
-        """Commit the changes at *pathspecs* in the project's tasks or procedures, and push them; see `commit_tasks`.
+        """Commit the changes in the named records of the project to the store's history, in one commit; nothing else is touched.
 
-        Each pathspec is relative to the folder of the *records*. The commit message names the *records* before the
-        *numbers*.
+        *tasks* and *procedures* are numbers. A task that changed its status is committed at both its old and its new
+        path. *entries* names the file of the rejected ideas, the file of the rules, or both: each is committed whole,
+        also with an entry of another session, and one that the project never had is passed over. The commit message is
+        the project's name, the names of the records that have changed, and *message*. When the store has a remote, the
+        store's history is then pushed to it. A failed push is reported, never raised: the commit stays, and the next
+        push carries it too. Returns None when none of the records has changed; nothing is pushed then. Raises
+        PlankitError when no record is named, when a task or a procedure does not exist, when a procedure's number has
+        more than one file, or when the project's folder is missing. `task_file` says what the error tells about a
+        deleted task.
         """
-        records_dir = self._records_dir(project_name, records)
-        # Git resolves a pathspec from its working folder, so the project's name, which may hold glob characters,
-        # stays out of the pattern.
-        _git("add", "--all", "--", *pathspecs, cwd=records_dir)
-        word = records if len(numbers) > 1 else records.removesuffix("s")
-        subject = f"{project_name}: {word} {', '.join(map(str, numbers))}: {message}"
-        return self._commit_paths(records_dir, pathspecs, subject)
+        project_dir = self._project_dir(project_name)
+        if not (tasks or procedures or entries):
+            raise PlankitError("Name what to commit: the numbers of tasks, `--procedure`, `--rejected`, or `--rules`.")
+        # Git resolves a pathspec from its working folder, so the project's name, which may hold glob characters, stays
+        # out of the patterns.
+        task_pathspecs = {}
+        if tasks:
+            tasks_dir = self.tasks_dir(project_name)
+            for number in tasks:
+                pattern = f"*/{number:04d}-*.md"
+                if not any(tasks_dir.glob(pattern)):
+                    raise self._missing_task_error(tasks_dir, number)
+                task_pathspecs[number] = f":(glob)tasks/{pattern}"
+        # `literal`: the name of a file that the user renamed by hand may hold glob characters.
+        procedure_pathspecs = {
+            number: f":(literal)procedures/{self.procedure_file(project_name, number).name}" for number in procedures
+        }
+        entry_pathspecs = {entry: f":(literal){entry}.md" for entry in entries}
+        to_stage = [*task_pathspecs.values(), *procedure_pathspecs.values()]
+        for entry, pathspec in entry_pathspecs.items():
+            # `git add` fails on a pathspec that matches nothing on disk or in the index: a file that never existed, or
+            # one whose deletion is staged already, by a commit that failed after it.
+            if self.entries_file(project_name, entry).exists() or _git("ls-files", "--", pathspec, cwd=project_dir):
+                to_stage.append(pathspec)
+        if to_stage:
+            _git("add", "--all", "--", *to_stage, cwd=project_dir)
+        # Only the records with a change go into the commit and its message. `git commit` also fails on a pathspec that
+        # matches no file it knows.
+        changed = [
+            pathspec
+            for pathspec in (*task_pathspecs.values(), *procedure_pathspecs.values(), *entry_pathspecs.values())
+            if _git("diff", "--cached", "--name-only", "--", pathspec, cwd=project_dir)
+        ]
+        if not changed:
+            return None
+        names = []
+        for word, pathspecs in (("task", task_pathspecs), ("procedure", procedure_pathspecs)):
+            numbers = [str(number) for number, pathspec in pathspecs.items() if pathspec in changed]
+            if numbers:
+                names.append(f"{word}{'s' if len(numbers) > 1 else ''} {', '.join(numbers)}")
+        for entry, pathspec in entry_pathspecs.items():
+            if pathspec in changed:
+                names.append("rejected ideas" if entry == "rejected" else "rules")
+        return self._commit_paths(project_dir, changed, f"{project_name}: {', '.join(names)}: {message}")
 
     def _commit_paths(self, folder: Path, pathspecs: Sequence[str], subject: str) -> CommitReport | None:
-        """Commit the staged changes at *pathspecs* with *subject* as the message, and push them; see `commit_tasks`.
+        """Commit the staged changes at *pathspecs* with *subject* as the message, and push them; see `commit`.
 
         Each pathspec is relative to *folder*, a folder in the store. The caller stages the changes. Returns None when
         nothing at the pathspecs is staged.
@@ -426,35 +472,35 @@ class Core:
         return CommitReport(summary=summary, push_error=push_error)
 
     def move_task(  # noqa: PLR0915  # one move and its rollback share the old path, text, and time
-        self, project_name: str, number: int, status: Status, *, reason: str | None = None, result: Result | None = None
+        self, project_name: str, number: int, target: MoveTarget, *, reason: str | None = None
     ) -> MoveReport:
-        """Move the numbered task of the project to the folder of *status*, and commit it when the rules of a commit say so.
+        """Move the numbered task of the project to the folder of *target*, and commit it when the rules of a commit say so.
 
         A move from `planning` to `approved` is refused while the task has open questions. A move to `paused` with a
         *reason* writes it as the `paused` line, the last line of the task's header, in place of an older one; a
         reason that is empty after its spaces are stripped is no reason.
-        A move to `closed` needs a *result*. `dropped` closes a task from any status but `inbox`, and `done` only from
-        `doing`: a task that was not in work has no result to accept. A finding is never closed: it becomes a task, a
-        rejected idea, or it is deleted. The move writes `closed` with today's date and `result` as
-        the last lines of the task's header, and a move out of `closed` removes both. A task closed as `done` returns
-        only to `doing`, and one closed as `dropped` only to `new`, so a dropped task does not reach `doing` past the
-        user's approval. A move out of `paused` removes the `paused` line, the reason of the pause.
+        The targets `done` and `dropped` close the task: it goes to `closed`, with the target as its result. `dropped`
+        closes a task from any status but `inbox`, and `done` only from `doing`: a task that was not in work has no
+        result to accept. A finding is never closed: it becomes a task, a rejected idea, or it is deleted. The move
+        writes `closed` with today's date and `result` as the last lines of the task's header, and a move out of
+        `closed` removes both. A task closed as `done` returns only to `doing`, and one closed as `dropped` only to
+        `new`, so a dropped task does not reach `doing` past the user's approval. A move out of `paused` removes the
+        `paused` line, the reason of the pause.
         The moved file gets the time of the move, so `list_tasks` lists the task first in its new status. A move to
-        `approved`, `paused`, or `closed`, and a move to `new` from `planning` or `inbox`, is the user's word,
-        so it is always committed, with the task's uncommitted text: no unread edit hides in a folded group. The agent cuts the
-        task only after the move from `planning` to `new`, so the commit of that move keeps the full text in the store's
-        history. Any other move is committed only when the task had no uncommitted change; a task that had one is moved
-        and left uncommitted, for the user to read. `commit_tasks` makes and pushes the commit, with the status change as the
-        message, and the result after it for a move to `closed`. When the header cannot be written or the commit fails,
-        the task is put back where it was, with its old text and time. After the move, also when the task was put back,
-        every status folder of the project that is empty is
-        removed, so a folder is gone when its last task leaves it; a folder that holds any file, or that cannot be
-        removed, stays. A move that is refused removes nothing. Raises PlankitError when the task does not exist, when
-        its number has more than one file, when the move is not in `ALLOWED_MOVES`, when a reason is given for a move to
-        another status than `paused` or is more than one line, when a move to `closed` has no result or another move has
-        one, when the result does not allow the move, when a closed task names no result in its header, when the task's
-        file cannot be moved, read, or written, when a task without a header is closed or is paused with a reason, when
-        the commit fails, or when the project's folder is missing.
+        `approved` or `paused`, a move that closes the task, and a move to `new` from `planning` or `inbox`, is the
+        user's word, so it is always committed, with the task's uncommitted text: no unread edit hides in a folded
+        group. The agent cuts the task only after the move from `planning` to `new`, so the commit of that move keeps
+        the full text in the store's history. Any other move is committed only when the task had no uncommitted change;
+        a task that had one is moved and left uncommitted, for the user to read. `commit` makes and pushes the commit,
+        with the status change as the message, and the result after it for a move to `closed`. When the header cannot be
+        written or the commit fails, the task is put back where it was, with its old text and time. After the move, also
+        when the task was put back, every status folder of the project that is empty is removed, so a folder is gone
+        when its last task leaves it; a folder that holds any file, or that cannot be removed, stays. A move that is
+        refused removes nothing. Raises PlankitError when the task does not exist, when its number has more than one
+        file, when the move is not in `ALLOWED_MOVES`, when a reason is given for a move to another status than `paused`
+        or is more than one line, when the result of a closed task does not allow the move, when a closed task names no
+        result in its header, when the task's file cannot be moved, read, or written, when a task without a header is
+        closed or is paused with a reason, when the commit fails, or when the project's folder is missing.
         """
         tasks_dir = self.tasks_dir(project_name)
         pattern = f"*/{number:04d}-*.md"
@@ -462,32 +508,21 @@ class Core:
         current = task_file.parent.name
         if current not in ALLOWED_MOVES:
             raise PlankitError(f"{task_file} is not in a status folder.")
-        if status not in ALLOWED_MOVES[current]:
+        if target not in ALLOWED_MOVES[current]:
             raise PlankitError(
-                f"Task {number} is in `{current}` and cannot move to `{status}`. "
+                f"Task {number} is in `{current}` and cannot move to `{target}`. "
                 f"From `{current}` a task moves to: {', '.join(ALLOWED_MOVES[current])}."
             )
         if reason is not None:
-            if status != "paused":
-                raise PlankitError(f"Only a move to `paused` takes a reason, not a move to `{status}`.")
+            if target != "paused":
+                raise PlankitError(f"Only a move to `paused` takes a reason, not a move to `{target}`.")
             # Cc holds the control characters and most line breaks, Zl and Zp the other two that Python splits lines at.
             if any(unicodedata.category(char) in {"Cc", "Zl", "Zp"} for char in reason):
                 raise PlankitError("The reason of a pause must be one line of text.")
             reason = reason.strip() or None
-        closes = status == "closed"
-        if closes and result is None:
-            raise PlankitError(
-                "A move to `closed` needs the result: `done` when the user accepted the work, "
-                "or `dropped` when the user dropped the task."
-            )
-        if result is not None and not closes:
-            raise PlankitError(f"Only a move to `closed` takes a result, not a move to `{status}`.")
-        if result == "done" and current != "doing":
-            raise PlankitError(
-                f"Task {number} is in `{current}`, and only a task in `doing` can be closed as `done`: "
-                "a task that was not in work has no result to accept."
-            )
-        approves = current == "planning" and status == "approved"
+        closes = target in {"done", "dropped"}
+        status = "closed" if closes else target
+        approves = current == "planning" and target == "approved"
         edits_header = closes or reason is not None or current in {"closed", "paused"}
         old_text = new_text = None
         if edits_header or approves:
@@ -508,9 +543,9 @@ class Core:
                         "The user says which line the header gets: `result: done` or `result: dropped`."
                     )
                 returns_to = "doing" if old_result == "done" else "new"
-                if status != returns_to:
+                if target != returns_to:
                     raise PlankitError(
-                        f"Task {number} was closed as `{old_result}`, so it returns to `{returns_to}`, not to `{status}`."
+                        f"Task {number} was closed as `{old_result}`, so it returns to `{returns_to}`, not to `{target}`."
                     )
             # Only the header is changed: the body of a task may hold lines that look like a header.
             end = RecordContent.header_end(text)
@@ -521,7 +556,7 @@ class Core:
                 lines = [line for line in text[4:end].splitlines() if not line.startswith(removed)]
                 if closes:
                     lines.append(f"closed: {date.today().isoformat()}")  # noqa: DTZ011  # the user's local day is the date they expect in the task
-                    lines.append(f"result: {result}")
+                    lines.append(f"result: {target}")
                 if reason is not None:
                     lines.append(f"paused: {reason}")
                 old_text, new_text = text, "---\n" + "".join(f"{line}\n" for line in lines) + text[end + 1 :]
@@ -547,7 +582,7 @@ class Core:
                 _replace_text(moved_file, new_text)
             if had_changes and status not in {"approved", "paused", "closed"} and current not in {"planning", "inbox"}:
                 return MoveReport(task_file=moved_file, commit=None, changes_wait=True)
-            commit = self.commit_tasks(project_name, [number], f"{current} -> {status}" + (f" ({result})" if closes else ""))
+            commit = self.commit(project_name, f"{current} -> {status}" + (f" ({target})" if closes else ""), tasks=[number])
         except PlankitError:
             # A move without its header lines or its commit would be refused on the next try, so the task goes back with
             # its old text and the try can be repeated.
@@ -653,7 +688,7 @@ class Core:
         holds the deletion and each of these tasks that had no uncommitted change before; a task that had one keeps its
         new `refs` uncommitted, for the user to read with the rest. *reason* is the body of that commit's message,
         where `task_file` finds it when the number is asked for later; a reason that is empty after its spaces are
-        stripped is no reason. Both commits are pushed as `commit_tasks` does it. When the deletion fails, the task and
+        stripped is no reason. Both commits are pushed as `commit` does it. When the deletion fails, the task and
         the `refs` lines are put back; the commit of the text stays. The task's status folder is removed when it is
         left empty. Raises PlankitError when the task does not exist, when its status does not allow a deletion, when
         the reason is more than one line, when a task file cannot be read, written, or deleted, when the number cannot
@@ -680,7 +715,7 @@ class Core:
         try:
             # The task's text as it is now goes into the history first, so a deletion by mistake can be undone. The
             # report of this commit is dropped: a push that failed here is made by the push of the deletion.
-            self._commit(project_name, "tasks", [number], [pattern], "saved before deletion")
+            self.commit(project_name, "saved before deletion", tasks=[number])
         except PlankitError:
             _git("reset", "--quiet", "--", pattern, cwd=tasks_dir)
             raise
@@ -792,36 +827,6 @@ class Core:
                     reservation.unlink()
         except OSError as e:  # str(e) names the file or folder that failed
             raise PlankitError(str(e)) from e
-
-    def commit_procedures(self, project_name: str, numbers: Sequence[int], message: str) -> CommitReport | None:
-        """Commit the changes in the numbered procedures of the project to the store's history; nothing else is touched.
-
-        The commit message is the project's name, the procedure numbers, and *message*. The commit is pushed as
-        `commit_tasks` does it. Returns None when none of the procedures has changed; nothing is pushed then. Raises
-        PlankitError when no number is given, when a procedure does not exist, when its number has more than one file,
-        or when the project's folder is missing.
-        """
-        if not numbers:
-            raise PlankitError("Give the numbers of the procedures to commit.")
-        # `literal`: the name of a file that the user renamed by hand may hold glob characters.
-        pathspecs = [f":(literal){self.procedure_file(project_name, number).name}" for number in numbers]
-        return self._commit(project_name, "procedures", numbers, pathspecs, message)
-
-    def commit_entries(self, project_name: str, entries: Entries, message: str) -> CommitReport | None:
-        """Commit the project's rejected ideas or rules to the store's history: the whole file, also an entry of another session.
-
-        The commit message is the project's name, `rejected ideas` or `rules`, and *message*. The commit is pushed as
-        `commit_tasks` does it. Returns None when the file has not changed, also when the project never had one;
-        nothing is pushed then. Raises PlankitError when the project's folder is missing.
-        """
-        file = self.entries_file(project_name, entries)
-        pathspec = f":(literal){file.name}"
-        # `git add` fails on a pathspec that matches nothing on disk or in the index: a file that never existed, or one
-        # whose deletion is staged already, by a commit that failed after it.
-        if file.exists() or _git("ls-files", "--", pathspec, cwd=file.parent):
-            _git("add", "--all", "--", pathspec, cwd=file.parent)
-        name = "rejected ideas" if entries == "rejected" else "rules"
-        return self._commit_paths(file.parent, [pathspec], f"{project_name}: {name}: {message}")
 
     def tags(self) -> dict[str, str]:
         """Return the tags an agent may put on a task, each with the description that tells when it fits.
