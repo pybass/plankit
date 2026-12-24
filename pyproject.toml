@@ -1,6 +1,6 @@
 [project]
 name = "plankit"
-version = "0.2.0"
+version = "0.3.0"
 description = "A private, local store of tasks for AI-agent-driven development"
 readme = "README.md"
 authors = [{ name = "pybass" }]
@@ -16,7 +16,7 @@ classifiers = [
     "Programming Language :: Python :: 3.15",
 ]
 dependencies = [
-    "cyclopts==5.8.1",
+    "cyclopts==5.9.0",
     "textual==8.2.8",
 ]
 
@@ -29,7 +29,7 @@ Changelog = "https://github.com/pybass/plankit/blob/main/CHANGELOG.md"
 plankit = "plankit.cli.main:main"
 
 [build-system]
-requires = ["uv_build>=0.13,<0.14"]  # pinned: build backends live outside uv.lock
+requires = ["uv_build>=0.14,<0.15"]  # pinned: build backends live outside uv.lock
 build-backend = "uv_build"
 
 [dependency-groups]

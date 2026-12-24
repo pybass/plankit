@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 - 2026-12-24
+
+- `plankit commit` commits all kinds of records at once; `procedure commit`, `rejected commit`, and `rules commit` are gone.
+- `plankit move 18 done` or `dropped` closes a task, in place of `closed --result`.
+- `plankit move 18 paused --reason "..."` writes why the task is paused.
+- `plankit rejected` prints the rejected ideas.
+- The TUI limits the width of the text; the `text_width` setting changes it.
+- The skill is shorter, and the agent labels each proposal while planning.
+- When you call a task done, the agent closes only that task, not the ones it covered.
+
 ## 0.2.0 - 2026-12-22
 
 - Rules: your own instructions for agents in a project, which win over its `AGENTS.md`.
