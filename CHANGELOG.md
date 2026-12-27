@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1 - 2026-12-27
+
+- The TUI has a focus mode: `f` leaves only the text on the screen.
+
 ## 0.3.0 - 2026-12-24
 
 - `plankit commit` commits all kinds of records at once; `procedure commit`, `rejected commit`, and `rules commit` are gone.

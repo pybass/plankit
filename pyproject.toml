@@ -1,6 +1,6 @@
 [project]
 name = "plankit"
-version = "0.3.0"
+version = "0.3.1"
 description = "A private, local store of tasks for AI-agent-driven development"
 readme = "README.md"
 authors = [{ name = "pybass" }]
@@ -16,7 +16,7 @@ classifiers = [
     "Programming Language :: Python :: 3.15",
 ]
 dependencies = [
-    "cyclopts==5.9.0",
+    "cyclopts==5.10.0",
     "textual==8.2.8",
 ]
 
