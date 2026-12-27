@@ -301,6 +301,7 @@ side shows the selected record.
 | `↑` `↓` | Move between the lines of the list.                           |
 | `Enter` | On a group: open or fold it. On a record: go to its text.     |
 | `Esc`   | Go back from the text to the list.                            |
+| `f`     | Turn the focus mode on or off.                                |
 | `e`     | Open the record under the cursor in your editor.              |
 | `m`     | Open the menu of moves of the task under the cursor.          |
 | `C`     | Commit the changes of the record under the cursor.            |
@@ -311,6 +312,10 @@ side shows the selected record.
 | `q`     | Quit.                                                         |
 
 The letter keys work on the Russian layout too.
+
+The focus mode leaves only the text of the record on the screen, in the
+center, so that nothing distracts you. `Esc` also leaves the mode. The
+arrow and page keys scroll the text, and the letter keys work as usual.
 
 `e` runs `$VISUAL`, or `$EDITOR` when `$VISUAL` is not set. An editor
 with its own window must wait until you close the file, such as

@@ -22,6 +22,7 @@ from textual.content import Content
 from textual.notifications import SeverityLevel
 from textual.screen import ModalScreen
 from textual.strip import Strip
+from textual.widget import Widget
 from textual.widgets import Footer, Input, Markdown, OptionList, Static, Tree
 from textual.widgets.tree import TreeNode
 from textual.worker import Worker, WorkerState
@@ -327,14 +328,15 @@ class PlankitApp(App[None]):
     disk, so a change made by another session shows without a restart. The diff view shows the source of the whole
     file with its uncommitted changes marked. A record with nothing to compare always shows its text. One key
     commits the uncommitted changes of the record under the cursor, another opens its file in the user's editor, and
-    another opens the menu of moves of a task.
+    another opens the menu of moves of a task. The focus mode leaves only the text or the diff of the record on the
+    screen.
     """
 
     TITLE = "plankit"  # the title of the terminal window or tab
 
-    # The keys that `check_action` hides come last, and the keys before them then keep their places. `e` comes first of
-    # them: every record with a file has it. `m` comes next: most tasks have a move. `C` stands before the keys of the
-    # diff: a record that has a diff has something to commit too.
+    # The keys that `check_action` hides come last, and the keys before them then keep their places. `f` comes first of
+    # them: every record has it. `e` comes next: every record with a file has it. Then `m`: most tasks have a move. `C`
+    # stands before the keys of the diff: a record that has a diff has something to commit too.
     # The two keys of the changes share a group, so the line of keys shows them as one entry, `[ ] Change`.
     # Each key has a second one: the letter on the same key of the Russian layout, where the terminal sends that letter.
     # The line of keys shows only the first key of an action.
@@ -342,6 +344,7 @@ class PlankitApp(App[None]):
         ("p,з", "pick_project", "Project"),
         ("r,к", "reload", "Reload"),
         ("q,й", "quit", "Quit"),
+        ("f,а", "toggle_focus_mode", "Focus"),  # noqa: RUF001  # the second key is the Cyrillic letter on purpose
         ("e,у", "edit", "Edit"),  # noqa: RUF001  # the second key is the Cyrillic letter on purpose
         ("m,ь", "move", "Move"),
         ("C,С", "commit", "Commit"),  # noqa: RUF001  # the second key is the Cyrillic letter on purpose
@@ -354,7 +357,7 @@ class PlankitApp(App[None]):
             group=Binding.Group("Change"),
         ),
         Binding("right_square_bracket,ъ", "scroll_to_change(1)", "Next change", key_display="]", group=Binding.Group("Change")),
-        Binding("escape", "focus_list", "Back to the list", show=False),
+        Binding("escape", "back_to_list", "Back to the list", show=False),
     ]
 
     CSS = """
@@ -380,6 +383,13 @@ class PlankitApp(App[None]):
     #header {
         padding: 0 2;
         color: $text-muted;
+    }
+    #header.hidden, .focus-mode #header, .focus-mode #tasks, .focus-mode Footer {
+        display: none;
+    }
+    .focus-mode #task, .focus-mode #task:focus {
+        border: none;
+        align-horizontal: center;
     }
     /* Textual draws this heading as wide as its text, so a long one would lose its end instead of wrapping. */
     MarkdownH3 {
@@ -410,7 +420,9 @@ class PlankitApp(App[None]):
         # The groups folded away in the list: `Procedures` or a status. Not `_closed`: Textual keeps its own state under
         # that name.
         self._folded = {"Procedures", "paused", "closed"}
+        self._focus_mode = False  # only the text or the diff of the record is on the screen
         self._diff_view = False  # the user turned the diff view on; it holds from record to record
+        self._has_text = False  # the right pane shows a text or a diff, not an empty record or a group
         self._has_diff = False  # the record in the right pane has something to compare
         self._has_changes = False  # the record in the right pane has uncommitted changes
         self._editable = False  # the record in the right pane has a file; the rejected ideas and the rules may have none
@@ -579,9 +591,51 @@ class PlankitApp(App[None]):
         target_line = cursor_line if cursor_line is not None else first_line if first_line is not None else 0
         tree.move_cursor_to_line(target_line)
 
-    def action_focus_list(self) -> None:
-        """Move the keyboard from the text of a record back to the list."""
-        self.query_one(Tree).focus()
+    def action_back_to_list(self) -> None:
+        """Leave the focus mode, or move the keyboard from the text of a record back to the list."""
+        if self._focus_mode:
+            self.action_toggle_focus_mode()
+        else:
+            self.query_one(Tree).focus()
+
+    def action_toggle_focus_mode(self) -> None:
+        """Turn the focus mode on or off for the record under the cursor, and keep the place in its text or diff."""
+        pane = self.query_one("#task")
+        box = self.query_one("#diff" if self._shown[1] else "Markdown")
+        # The mode changes the width of the text, so the same words get another row. The place is therefore the block at
+        # the top of the pane, and the part of that block which is above the pane.
+        block = next((block for block in reversed(box.children) if self._top_row(block) <= pane.scroll_y), None)
+        part = 0.0
+        if block is not None and block.virtual_region.height:
+            part = min(1, (pane.scroll_y - self._top_row(block)) / block.virtual_region.height)
+        self._set_focus_mode(on=not self._focus_mode)
+
+        def restore_place() -> None:
+            row = pane.scroll_y
+            if block is not None and block.is_attached:  # a reload may have replaced the blocks
+                row = self._top_row(block) + round(part * block.virtual_region.height)
+            # Also for the same row: a larger pane lowers the last row, and Textual would keep an old target below it.
+            pane.scroll_to(y=row, animate=False)
+
+        self.call_after_refresh(restore_place)
+
+    @staticmethod
+    def _top_row(block: Widget) -> int:
+        """Return the row of the right pane where a block of the text or of the diff starts."""
+        return block.virtual_region.y + (block.parent.virtual_region.y if isinstance(block.parent, Widget) else 0)
+
+    def _set_focus_mode(self, *, on: bool) -> None:
+        """Leave only the record on the screen, with the keyboard in it, or bring the list back, with the keyboard in the list."""
+        self._focus_mode = on
+        # The first screen holds the list and the pane; a dialog may be open on top of it when a move or a deletion ends.
+        screen = self.screen_stack[0]
+        # Textual's palette can maximize the list or the pane, and nothing else is then on the screen, and it can open a
+        # panel of keys beside the text.
+        screen.maximized = None
+        if on:
+            screen.query("HelpPanel").remove()  # type: ignore[unused-awaitable]  # Textual removes the panel without an await; nothing here waits for it
+        screen.set_class(on, "focus-mode")
+        screen.query_one("#task" if on else "#tasks").focus()
 
     def on_tree_node_highlighted(self, event: Tree.NodeHighlighted[Record | str]) -> None:
         """Show the record under the cursor; a group under the cursor empties the pane."""
@@ -604,9 +658,12 @@ class PlankitApp(App[None]):
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:  # noqa: ARG002  # Textual sets the signature; the answer depends on the action alone
         """Hide and turn off a key where it has nothing to do.
 
-        `e` without a file under the cursor, `m` on a record without a move in the menu, `C` on a record with nothing to
-        commit, `d` on a record with nothing to compare, and the keys of the changes outside the diff view.
+        `f` with no text in the pane, `e` without a file under the cursor, `m` on a record without a move in the menu, `C`
+        on a record with nothing to commit, `d` on a record with nothing to compare, and the keys of the changes outside
+        the diff view.
         """
+        if action == "toggle_focus_mode":
+            return self._has_text
         if action == "edit":
             return self._editable
         if action == "move":
@@ -854,7 +911,8 @@ class PlankitApp(App[None]):
         The pane shows the record's header, which only a task has, and its Markdown. In the diff view, a record that
         has a diff is shown as the source of its whole file: a removed line with `-`, an added line with `+`, each in
         its colour. A task is found by its number, so a task that another session moved to another status is still
-        shown. A missing file of rejected ideas or of rules shows a line that says so.
+        shown. A missing file of rejected ideas or of rules shows a line that says so. The focus mode ends when the pane
+        gets another record or no text: without the list, the user would not see why the text changed.
         """
         title, header, body, diff = None, "", "", None
         self._has_changes = False
@@ -885,6 +943,7 @@ class PlankitApp(App[None]):
                     self._status = content.file.parent.name
         self._has_diff = diff is not None
         shows_diff = self._diff_view and diff is not None
+        self._has_text = shows_diff or bool(body.strip())
         # The first screen holds the pane. `self.query_one` searches the screen on top, and that is a dialog when a
         # commit ends while one is open.
         screen = self.screen_stack[0]
@@ -892,7 +951,7 @@ class PlankitApp(App[None]):
         pane.border_title = title
         header_line = screen.query_one("#header", Static)
         header_line.update(header)
-        header_line.display = bool(header) and not shows_diff
+        header_line.set_class(not header or shows_diff, "hidden")
         markdown = screen.query_one(Markdown)
         markdown.update("" if shows_diff else body)  # type: ignore[unused-awaitable]  # Textual updates the text without an await; nothing here waits for it
         markdown.display = not shows_diff
@@ -917,8 +976,10 @@ class PlankitApp(App[None]):
                 blocks.append(Static(grid, classes=f"{kind} change" if kind != "same" and previous_kind == "same" else kind))
                 previous_kind = kind
             diff_box.mount(*blocks)  # type: ignore[unused-awaitable]  # Textual adds the lines without an await; nothing here waits for it
-        self.refresh_bindings()  # Textual asks `check_action` again only now: a move of the cursor changes no focus
         shown = (record_key(record) if record is not None else None, shows_diff)
+        if self._focus_mode and (not self._has_text or shown[0] != self._shown[0]):
+            self._set_focus_mode(on=False)
         if shown != self._shown:
             self._shown = shown
             pane.scroll_home(animate=False)
+        self.refresh_bindings()  # Textual asks `check_action` again only now: a move of the cursor changes no focus
